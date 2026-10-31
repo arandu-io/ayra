@@ -204,6 +204,12 @@ func (p DataTableProps) activeFilters(state *DataTable) int {
 func (p DataTableProps) cards(c ayra.Context, state *DataTable) ayra.Dimensions {
 	t := c.Theme
 
+	// A press is read before the control is drawn, as every control here is asked:
+	// it is the frame after the one that registered it that delivers the event.
+	if state.m.opener.Clicked(c) {
+		p.openSheet(state)
+	}
+
 	state.mu.Lock()
 	result, loaded, err, loading := state.result, state.loaded, state.err, state.loading
 	more := state.m.more
@@ -372,14 +378,18 @@ func (p DataTableProps) cardsList(c ayra.Context, state *DataTable, result Resul
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			size := gtx.Constraints.Max
 			if !p.NoRefresh {
-				state.m.pull.watch(c.With(gtx), size, top)
+				state.m.pull.watch(c.With(gtx), top)
 			}
-			return state.m.list.Layout(gtx, n+1, func(gtx layout.Context, i int) layout.Dimensions {
+			dims := state.m.list.Layout(gtx, n+1, func(gtx layout.Context, i int) layout.Dimensions {
 				if i == n {
 					return tail(gtx)
 				}
 				return card(gtx, i)
 			})
+			if !p.NoRefresh {
+				state.m.pull.declare(c.With(gtx), size)
+			}
+			return dims
 		}),
 	)
 
@@ -676,6 +686,13 @@ func (p DataTableProps) action(c ayra.Context, button *Button, action RowAction)
 	})
 }
 
+func abs32(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
 // pull is the gesture of pulling the list down from its top to ask again.
 type pull struct {
 	tag      bool
@@ -689,16 +706,21 @@ type pull struct {
 // pullThreshold is how far, in points, a pull has to go to ask.
 const pullThreshold = 72
 
-// watch lays a pass-through handler over the list and follows a pull from its
-// top. It never takes the pointer: the list scrolls as it would, and a pull is
-// only a drag that began at the top and went down.
-func (g *pull) watch(c ayra.Context, size image.Point, atTop bool) {
+// declare puts the handler over the list, above it so that it is the first to be
+// reached, and passes every event on so that the list still gets its own.
+func (g *pull) declare(c ayra.Context, size image.Point) {
 	area := clip.Rect(image.Rectangle{Max: size}).Push(c.Ops)
 	pass := pointer.PassOp{}.Push(c.Ops)
 	event.Op(c.Ops, g)
 	pass.Pop()
 	area.Pop()
+}
 
+// watch follows a pull from the top of the list. It takes the pointer only for a
+// drag that began at the top of the list and went down; every other drag is the
+// list's. It runs before the list reads the same events, so that the pointer is
+// taken from it and not the other way round.
+func (g *pull) watch(c ayra.Context, atTop bool) {
 	for {
 		ev, ok := c.Event(pointer.Filter{Target: g, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel})
 		if !ok {
@@ -713,13 +735,23 @@ func (g *pull) watch(c ayra.Context, size image.Point, atTop bool) {
 			g.pressed, g.armed, g.origin, g.distance = true, atTop, e.Position, 0
 		case pointer.Drag:
 			if g.pressed && g.armed {
-				g.distance = max(e.Position.Y-g.origin.Y, 0) / c.Metric.PxPerDp
+				diff := e.Position.Sub(g.origin)
+				if e.Priority < pointer.Grabbed && diff.Y > float32(c.Dp(10)) && diff.Y > abs32(diff.X) {
+					// A drag that begins at the top and goes down is a pull, and is
+					// ours from here: taken before the list reads the same events, so
+					// the list does not take it to scroll. One that goes up is left
+					// to the list, which takes it as it always did.
+					c.Execute(pointer.GrabCmd{Tag: g, ID: e.PointerID})
+				}
+				g.distance = max(diff.Y, 0) / c.Metric.PxPerDp
 			}
 		case pointer.Release, pointer.Cancel:
-			// A cancel is the list taking the pointer to scroll, which it does for
-			// any drag, so a pull that reached the threshold counts either way.
-			if g.pressed && g.armed && g.distance >= pullThreshold {
+			// A cancel is the pointer being taken from us, so only a release counts.
+			if e.Kind == pointer.Release && g.pressed && g.armed && g.distance >= pullThreshold {
+				// The finger is up and no input will draw the next frame, which is the
+				// one that asks.
 				g.fired = true
+				c.Redraw()
 			}
 			g.pressed, g.armed, g.distance = false, false, 0
 		}
