@@ -16,6 +16,7 @@ func data() []Entry {
 		feedEntry(),
 		calendarEntry(),
 		datePickerEntry(),
+		dataTableEntry(),
 		filePickerEntry(),
 		playerEntry(),
 	}

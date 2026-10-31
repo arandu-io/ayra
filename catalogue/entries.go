@@ -1,6 +1,15 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
 	"github.com/arandu-io/ayra"
 	"github.com/arandu-io/ayra/mask"
 	"github.com/arandu-io/ayra/mask/brazil"
@@ -129,4 +138,128 @@ func dateTimePickerEntry() Entry {
 			}
 		},
 	}
+}
+
+// dataTableEntry draws a listing that asks its source for each page.
+func dataTableEntry() Entry {
+	return Entry{
+		Control: "DataTableProps",
+		Summary: "A listing that asks a server for its rows: search, sort, facets, pages and a selection that outlives them.",
+		Build: func() ayra.Widget {
+			var state widget.DataTable
+			props := widget.DataTableProps{
+				Source:     plates{},
+				Searchable: true,
+				Selectable: true,
+				Columns: []widget.DataColumn{
+					{Key: "plate", Title: "Plate", Sortable: true, Flex: 2, Numeric: true},
+					{Key: "camera", Title: "Camera", Sortable: true, Flex: 2},
+					{Key: "status", Title: "Status"},
+				},
+				Facets: []widget.Facet{{Key: "status", Title: "Status", Options: []widget.FacetOption{
+					{Value: "read", Label: "Read"}, {Value: "unread", Label: "Unread"},
+				}}},
+				PageSizes: []int{5, 10},
+			}
+			return sized(560, func(c ayra.Context) ayra.Dimensions { return props.Layout(c, &state) })
+		},
+	}
+}
+
+// plates is the source the catalogue's table asks: a list in memory that answers
+// a query the way a server would.
+type plates struct{}
+
+func (plates) Fetch(ctx context.Context, q widget.Query) (widget.Result, error) {
+	var rows []widget.Row
+	for i := 1; i <= 42; i++ {
+		plate := fmt.Sprintf("ABC%dD%02d", i%10, i)
+		status := []string{"read", "unread"}[i%2]
+		if q.Search != "" && !strings.Contains(plate, strings.ToUpper(q.Search)) {
+			continue
+		}
+		if want := q.Filters["status"]; len(want) > 0 && !slices.Contains(want, status) {
+			continue
+		}
+		rows = append(rows, widget.Row{Key: plate, Cells: []string{plate, fmt.Sprintf("Gate %d", i%4+1), status}})
+	}
+	if q.Sort.Key != "" {
+		column := map[string]int{"plate": 0, "camera": 1}[q.Sort.Key]
+		sort.SliceStable(rows, func(a, b int) bool {
+			if q.Sort.Descending {
+				return rows[a].Cells[column] > rows[b].Cells[column]
+			}
+			return rows[a].Cells[column] < rows[b].Cells[column]
+		})
+	}
+	from := min((q.Page-1)*q.PageSize, len(rows))
+	to := min(from+q.PageSize, len(rows))
+	return widget.Result{Rows: rows[from:to], Total: len(rows)}, nil
+}
+
+// comboboxEntry draws the field that searches a server as it is typed in.
+func comboboxEntry() Entry {
+	return Entry{
+		Control: "ComboboxProps",
+		Summary: "A field that searches a server and holds the option chosen, never the text typed.",
+		Build: func() ayra.Widget {
+			var state widget.Combobox
+			props := widget.ComboboxProps{
+				Placeholder: "Search a city",
+				Source: widget.LookupFunc(func(ctx context.Context, query string) ([]widget.Option, error) {
+					var found []widget.Option
+					for code, name := range map[string]string{"SP": "Sao Paulo", "RJ": "Rio de Janeiro", "BH": "Belo Horizonte", "SJ": "Sao Jose dos Campos"} {
+						if strings.Contains(strings.ToLower(name), strings.ToLower(query)) || strings.EqualFold(code, query) {
+							found = append(found, widget.Option{Value: code, Label: name})
+						}
+					}
+					sort.Slice(found, func(a, b int) bool { return found[a].Label < found[b].Label })
+					return found, nil
+				}),
+			}
+			return sized(320, func(c ayra.Context) ayra.Dimensions { return props.Layout(c, &state) })
+		},
+	}
+}
+
+// fileUploadEntry draws the field that chooses files and sends them.
+func fileUploadEntry() Entry {
+	return Entry{
+		Control: "FileUploadProps",
+		Summary: "A field that chooses files and sends them, with a bar for each and the rules checked first.",
+		Build: func() ayra.Widget {
+			var state widget.FileUpload
+			props := widget.FileUploadProps{
+				Accept:  []string{".pdf", ".png"},
+				MaxSize: 5 << 20,
+				Chooser: widget.ChooserFunc(func(ctx context.Context) ([]widget.File, error) {
+					return []widget.File{demoFile("contract.pdf", 3<<20), demoFile("notes.txt", 900)}, nil
+				}),
+				Uploader: widget.UploaderFunc(func(ctx context.Context, f widget.File, body io.Reader) error {
+					buf := make([]byte, 64<<10)
+					for {
+						_, err := body.Read(buf)
+						if err == io.EOF {
+							return nil
+						}
+						if err != nil {
+							return err
+						}
+						select {
+						case <-time.After(30 * time.Millisecond):
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+					}
+				}),
+			}
+			return sized(480, func(c ayra.Context) ayra.Dimensions { return props.Layout(c, &state) })
+		},
+	}
+}
+
+func demoFile(name string, size int) widget.File {
+	return widget.File{Name: name, Size: int64(size), Open: func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(make([]byte, size))), nil
+	}}
 }
