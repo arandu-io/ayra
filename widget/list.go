@@ -11,6 +11,7 @@ import (
 	"github.com/arandu-io/ayra/engine/op/paint"
 	"github.com/arandu-io/ayra/engine/text"
 	"github.com/arandu-io/ayra/engine/unit"
+	"github.com/arandu-io/ayra/theme"
 )
 
 // ItemProps is one row of a list: a title, a line under it, and something on
@@ -221,6 +222,14 @@ func (p MeterProps) layout(c ayra.Context) ayra.Dimensions {
 	return ayra.Dimensions{Size: track.Max}
 }
 
+// squareCell is the look of one button inside a group: no rounding of its own.
+//
+// A button rounds all four of its corners, and a chosen cell in the middle of a
+// row is filled against its neighbours, so its inner corners were drawn as notches
+// cut out of the divider on either side -- the chosen segment looked bitten. The
+// corners that are round are the group's, and the group cuts the row to them.
+var squareCell = ComponentProps{Parts: theme.Parts{"root": {Radius: theme.Pt(0)}}}
+
 // ButtonGroupProps is a set of buttons that belong together.
 //
 // They are drawn as one object with divisions rather than as buttons with a gap
@@ -298,16 +307,33 @@ func (p ButtonGroupProps) layout(c ayra.Context, state *Group) ayra.Dimensions {
 	sizes := make([]image.Point, len(p.Labels))
 	height := 0
 
-	for index, label := range p.Labels {
+	// cell lays one button out at no less than a height, which is how a cell
+	// shorter than its neighbours is brought up to them.
+	cell := func(index, least int) {
 		variant := Ghost
 		if index == p.Selected {
 			variant = Secondary
 		}
 
+		room := inner
+		room.Constraints.Min.Y = least
 		record := op.Record(inner.Ops)
-		sizes[index] = ButtonProps{Label: label, Variant: variant, Size: size}.Layout(inner, &state.buttons[index]).Size
+		sizes[index] = ButtonProps{ComponentProps: squareCell, Label: p.Labels[index], Variant: variant, Size: size}.Layout(room, &state.buttons[index]).Size
 		drawn[index] = record.Stop()
+	}
+
+	for index := range p.Labels {
+		cell(index, 0)
 		height = max(height, sizes[index].Y)
+	}
+	// The cells are one object, so they are one height: a cell whose label is
+	// shorter than another's is laid out again to the taller, with its label in
+	// the middle of it. Left at its own height it filled a shorter box than the
+	// row, with the slack under it.
+	for index := range p.Labels {
+		if sizes[index].Y < height {
+			cell(index, height)
+		}
 	}
 
 	thickness := hairline(c)
@@ -323,6 +349,9 @@ func (p ButtonGroupProps) layout(c ayra.Context, state *Group) ayra.Dimensions {
 	shape := clip.UniformRRect(image.Rectangle{Max: total}, controlRadius(c))
 	paint.FillShape(c.Ops, c.Theme.Colours.Background, shape.Op(c.Ops))
 
+	// The cells are cut to the shape of the group rather than each rounding its
+	// own corners, which is what makes them one object.
+	cut := shape.Push(c.Ops)
 	at := 0
 	for index := range p.Labels {
 		if index > 0 {
@@ -336,6 +365,7 @@ func (p ButtonGroupProps) layout(c ayra.Context, state *Group) ayra.Dimensions {
 		offset.Pop()
 		at += sizes[index].X
 	}
+	cut.Pop()
 
 	stroke := clip.Stroke{Path: shape.Path(c.Ops), Width: float32(thickness)}
 	paint.FillShape(c.Ops, c.Theme.Colours.Border, stroke.Op())
