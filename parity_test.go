@@ -2,6 +2,7 @@ package ayra_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -61,10 +62,31 @@ var incomplete = map[string]string{
 	"data-table": "the listing over a server route, with the state and parameter names of the browser half; not the columns menu, the bulk bar or paging by cursor",
 }
 
+// besideTheMainCheckout is the Kyse that sits next to the repository's main
+// checkout, and empty when this is the main checkout.
+//
+// A linked worktree lives in a directory of worktrees of its own, and what is
+// beside it there is whatever other worktree is called kyse: a checkout of some
+// old task that has 37 components of the 80, which made this gate fail on a
+// table that Kyse had long since gained. The Kyse the two halves are compared
+// against is the one beside the repository, wherever the work is being done
+// from.
+func besideTheMainCheckout() string {
+	out, err := exec.Command("git", "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	if err != nil {
+		return ""
+	}
+	main := filepath.Dir(strings.TrimSpace(string(out)))
+	if here, err := os.Getwd(); err != nil || filepath.Clean(here) == main {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(main), "kyse")
+}
+
 func kyseComponents(t *testing.T) (dir string, names []string) {
 	t.Helper()
 
-	candidates := []string{os.Getenv("AYRA_KYSE"), filepath.Join("..", "kyse")}
+	candidates := []string{os.Getenv("AYRA_KYSE"), besideTheMainCheckout(), filepath.Join("..", "kyse")}
 	for _, candidate := range candidates {
 		if candidate == "" {
 			continue
