@@ -88,9 +88,16 @@ func (p ButtonProps) Layout(c ayra.Context, state *Button) ayra.Dimensions {
 		// Half opacity rather than a grey of its own: a grey is a colour the
 		// palette would have to name for every variant, and six greys that
 		// mean "not now" is six chances for one of them to be wrong.
-		fill = fade(fill)
-		ink = fade(ink)
-		border = fade(border)
+		//
+		// Each colour is replaced by the opaque one it would come to over the page,
+		// which is how the web half draws a control at half opacity: the label on a
+		// filled button stays the colour it was, on a fill that has gone halfway to
+		// the page. Faded by alpha instead, the label and the fill both went to half
+		// strength and came to within a shade of each other -- the one control whose
+		// label has to be read to be understood as unavailable was the one that
+		// could not be.
+		page := c.Theme.Colours.Background
+		fill, ink, border = unavailable(fill, page), unavailable(ink, page), unavailable(border, page)
 		c.Context = c.Context.Disabled()
 	}
 
@@ -437,6 +444,39 @@ func inkWash(ink color.NRGBA, held bool) color.NRGBA {
 func fade(c color.NRGBA) color.NRGBA {
 	c.A /= 2
 	return c
+}
+
+// unavailable is a colour as it reads at half opacity over the page: the opaque
+// colour halfway between it and the page, mixed in the encoded values the way a
+// stylesheet's opacity does. A colour with no alpha draws nothing and stays that
+// way, and one that is partly transparent -- a hairline -- is first taken to what
+// it already comes to over the page.
+//
+// It is not [fade]. The engine mixes in linear light, so half the alpha of black
+// over white is a grey of about 188 and not of 128, under two to one against the
+// page and fainter than the placeholder of a field that is on.
+func unavailable(c, page color.NRGBA) color.NRGBA {
+	if c.A == 0 {
+		return c
+	}
+	alpha := float32(c.A) / 255
+	mix := func(ink, ground uint8) uint8 {
+		over := float32(ink)*alpha + float32(ground)*(1-alpha)
+		return uint8((over+float32(ground))/2 + 0.5)
+	}
+	return color.NRGBA{R: mix(c.R, page.R), G: mix(c.G, page.G), B: mix(c.B, page.B), A: 255}
+}
+
+// disabledAlpha is the opacity a whole picture is drawn at to come out as half of
+// itself over the theme's page. A layer is mixed in linear light, where the
+// half that reads as half is about four fifths of black over a light page and
+// about a fifth of white over a dark one.
+func disabledAlpha(t theme.Theme) float32 {
+	page := t.Colours.Background
+	if 0.2126*float32(page.R)+0.7152*float32(page.G)+0.0722*float32(page.B) > 127 {
+		return 0.786
+	}
+	return 0.216
 }
 
 // press darkens a fill while the pointer is over it or on it.
