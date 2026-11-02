@@ -189,16 +189,33 @@ func (p InputProps) styles(c ayra.Context, focused bool) (box, placeholder theme
 	return root, placeholder
 }
 
+// dimmed is the box and the placeholder of a field that is drawn unavailable:
+// the border, the ink and the hint each at half strength, and untouched while
+// the field is live.
+//
+// The hint is faded with the rest. It was left out, so a disabled field that was
+// empty drew its placeholder exactly as an enabled one does -- in the dark scheme
+// the border was the only thing that said it was unavailable, and beside a live
+// field the two were the same picture. It is a function because it is the whole
+// of one decision, and a decision written inline is one no test can ask about
+// without drawing the field and reading pixels.
+func (p InputProps) dimmed(box, hint theme.Style) (theme.Style, theme.Style) {
+	if !p.Disabled {
+		return box, hint
+	}
+	box.Border = theme.Colour(fade(box.Border.NRGBA()))
+	box.Foreground = theme.Colour(fade(box.Foreground.NRGBA()))
+	hint.Foreground = theme.Colour(fade(hint.Foreground.NRGBA()))
+	return box, hint
+}
+
 // Layout draws the field and returns the room it took.
 func (p InputProps) Layout(c ayra.Context, state *Input) ayra.Dimensions {
 	box, hint := p.styles(c, c.Focused(&state.editor))
-	border, ink := box.Border.NRGBA(), box.Foreground.NRGBA()
+	box, hint = p.dimmed(box, hint)
 	if p.Disabled {
-		ink = fade(ink)
-		border = fade(border)
 		c.Context = c.Context.Disabled()
 	}
-	box.Border, box.Foreground = theme.Colour(border), theme.Colour(ink)
 
 	state.editor.SingleLine = !p.Multiline
 	state.editor.Submit = !p.Multiline
@@ -260,7 +277,11 @@ func (p InputProps) withIcons(c ayra.Context, box theme.Style, content ayra.Widg
 	}
 	children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return content(c.With(gtx)) }))
 	if !p.tail.IsZero() {
-		children = append(children, layout.Rigid(layout.Spacer{Width: 8}.Layout), draw(p.tail, c.Theme.Colours.MutedForeground))
+		caret := c.Theme.Colours.MutedForeground
+		if p.Disabled {
+			caret = fade(caret)
+		}
+		children = append(children, layout.Rigid(layout.Spacer{Width: 8}.Layout), draw(p.tail, caret))
 	}
 	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(c.Context, children...)
 }
@@ -330,11 +351,8 @@ func (p InputProps) surface(c ayra.Context, state *Input, box theme.Style, conte
 	dims.Size.X = c.Constraints.Max.X
 
 	radius := c.Dp(unit.Dp(box.Radius.Points()))
-	shape := clip.UniformRRect(image.Rectangle{Max: dims.Size}, radius)
 
-	paint.FillShape(c.Ops, box.Background.NRGBA(), shape.Op(c.Ops))
-	stroke := clip.Stroke{Path: shape.Path(c.Ops), Width: float32(c.Dp(unit.Dp(box.BorderWidth.Points())))}
-	paint.FillShape(c.Ops, box.Border.NRGBA(), stroke.Op())
+	paintBordered(c, dims.Size, box.Background.NRGBA(), box.Border.NRGBA(), radius, c.Dp(unit.Dp(box.BorderWidth.Points())))
 
 	// Beneath the editor, so a tap on the text is still the editor's.
 	area := clip.Rect(image.Rectangle{Max: dims.Size}).Push(c.Ops)
@@ -343,4 +361,48 @@ func (p InputProps) surface(c ayra.Context, state *Input, box theme.Style, conte
 
 	drawn.Add(c.Ops)
 	return dims
+}
+
+// paintBordered fills a rounded rectangle and draws its border inside it.
+//
+// Inside, because a stroke is centred on the path it follows: drawn along the
+// edge of the box, half of it falls outside. Where nothing clips, the border is
+// then a pixel wider than its width and spills over what is next to it; where the
+// control is a press target, which clips to its own size, the outer half is cut
+// off and the border is a pixel thinner. In the dark scheme at two pixels to the
+// point the same hairline was two pixels on a field and one on a select, a
+// checkbox and a radio, side by side in the one form. Following a path pulled in
+// by half the width puts all of it inside, which is what a CSS border is.
+//
+// An odd width has no whole pixel to pull in by, and is drawn on the edge as it
+// always was.
+func paintBordered(c ayra.Context, size image.Point, fill, border color.NRGBA, radius, width int) {
+	rect := image.Rectangle{Max: size}
+	if fill.A > 0 {
+		paint.FillShape(c.Ops, fill, clip.UniformRRect(rect, radius).Op(c.Ops))
+	}
+	if border.A == 0 || width <= 0 {
+		return
+	}
+	half := width / 2
+	edge := clip.UniformRRect(rect.Inset(half), max(radius-half, 0))
+	paint.FillShape(c.Ops, border, clip.Stroke{Path: edge.Path(c.Ops), Width: float32(width)}.Op())
+}
+
+// borderedWidth lays the content out and paints a bordered shape underneath it,
+// as [surfaceWidth] does but with the border inside the shape.
+func borderedWidth(c ayra.Context, fill, border color.NRGBA, radius, width int, content ayra.Widget) ayra.Dimensions {
+	measure := op.Record(c.Ops)
+	dims := content(c)
+	drawn := measure.Stop()
+
+	paintBordered(c, dims.Size, fill, border, radius, width)
+
+	drawn.Add(c.Ops)
+	return dims
+}
+
+// bordered is [borderedWidth] at a hairline.
+func bordered(c ayra.Context, fill, border color.NRGBA, radius int, content ayra.Widget) ayra.Dimensions {
+	return borderedWidth(c, fill, border, radius, hairline(c), content)
 }

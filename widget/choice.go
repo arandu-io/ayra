@@ -2,6 +2,7 @@ package widget
 
 import (
 	"image"
+	"image/color"
 	"strconv"
 
 	"github.com/arandu-io/ayra"
@@ -109,22 +110,11 @@ func (p SelectProps) layout(c ayra.Context, state *Select) ayra.Dimensions {
 // closed draws the control itself: the chosen value and the caret.
 func (p SelectProps) closed(c ayra.Context, state *Select) ayra.Dimensions {
 	label, picked := p.label(state)
-	ink := c.Theme.Colours.MutedForeground
-	if picked {
-		ink = c.Theme.Colours.Foreground
-	}
-	if p.Disabled {
-		ink = fade(ink)
-	}
-
-	border := c.Theme.Colours.Border
-	if p.Invalid {
-		border = c.Theme.Colours.Destructive
-	}
+	ink, border, caret := p.colours(c, picked)
 
 	return state.open.click.Layout(c.Context, func(gtx layout.Context) layout.Dimensions {
 		inner := c.With(gtx)
-		return surface(inner, inner.Theme.Colours.Background, border, controlRadius(inner), func(c ayra.Context) ayra.Dimensions {
+		return bordered(inner, inner.Theme.Colours.Background, border, controlRadius(inner), func(c ayra.Context) ayra.Dimensions {
 			return layout.Inset{Top: 10, Bottom: 10, Left: 12, Right: 12}.Layout(c.Context, func(gtx layout.Context) layout.Dimensions {
 				row := c.With(gtx)
 				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(row.Context,
@@ -134,12 +124,36 @@ func (p SelectProps) closed(c ayra.Context, state *Select) ayra.Dimensions {
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						// Kyse's native select draws the chevron from the stylesheet, and
 						// the nearest in its icon set is CaretDown, which does not turn.
-						return drawInner(row.With(gtx), innerIcon("select", "CaretDown"), innerPixels(row, innerSide), c.Theme.Colours.MutedForeground, 0)
+						return drawInner(row.With(gtx), innerIcon("select", "CaretDown"), innerPixels(row, innerSide), caret, 0)
 					}),
 				)
 			})
 		})
 	})
+}
+
+// colours answers the ink of the closed control's text, the colour of its
+// border and the colour of its caret.
+//
+// The border is the input colour, as Kyse's `border-input` has it, and not the
+// border colour: in the dark scheme the two are different strengths, and a select
+// whose outline was weaker than the field above it was the odd one out of every
+// form. A disabled select fades all three -- it faded the text only, so in the
+// dark scheme it was drawn as an enabled one. It is a function because it is the
+// whole of one decision, and a decision written inline is one no test can ask
+// about without drawing the control and reading pixels.
+func (p SelectProps) colours(c ayra.Context, picked bool) (ink, border, caret color.NRGBA) {
+	ink, border, caret = c.Theme.Colours.MutedForeground, c.Theme.Colours.Input, c.Theme.Colours.MutedForeground
+	if picked {
+		ink = c.Theme.Colours.Foreground
+	}
+	if p.Invalid {
+		border = c.Theme.Colours.Destructive
+	}
+	if p.Disabled {
+		ink, border, caret = fade(ink), fade(border), fade(caret)
+	}
+	return ink, border, caret
 }
 
 // label answers the text on the closed control, and whether it is a value
@@ -174,7 +188,7 @@ func (p SelectProps) list(c ayra.Context, state *Select, closed ayra.Dimensions)
 	inner.Constraints.Min.X = closed.Size.X
 	inner.Constraints.Max.X = closed.Size.X
 
-	size := surface(inner, inner.Theme.Colours.Popover, inner.Theme.Colours.Border, controlRadius(inner), func(c ayra.Context) ayra.Dimensions {
+	size := bordered(inner, inner.Theme.Colours.Popover, inner.Theme.Colours.Border, controlRadius(inner), func(c ayra.Context) ayra.Dimensions {
 		return layout.UniformInset(4).Layout(c.Context, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(c.With(gtx).Context, children...)
 		})

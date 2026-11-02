@@ -2,6 +2,7 @@ package widget
 
 import (
 	"image"
+	"image/color"
 	"strings"
 
 	"github.com/arandu-io/ayra"
@@ -10,6 +11,7 @@ import (
 	"github.com/arandu-io/ayra/engine/layout"
 	"github.com/arandu-io/ayra/engine/op"
 	"github.com/arandu-io/ayra/engine/op/clip"
+	"github.com/arandu-io/ayra/engine/op/paint"
 	"github.com/arandu-io/ayra/engine/text"
 	"github.com/arandu-io/ayra/engine/unit"
 	"github.com/arandu-io/ayra/icons"
@@ -157,6 +159,7 @@ func (p AutocompleteProps) Layout(c ayra.Context, state *Autocomplete) ayra.Dime
 		}
 	}
 
+	typing := false
 	switch {
 	case typed == "":
 		// A field nobody has typed in yet suggests nothing. Every entry
@@ -172,12 +175,13 @@ func (p AutocompleteProps) Layout(c ayra.Context, state *Autocomplete) ayra.Dime
 		// Anything else is somebody typing, and typing is what reopens the
 		// list.
 		state.filled = false
+		typing = true
 	}
 
 	if p.Disabled {
 		state.open.Close()
 	} else {
-		p.read(c, state, len(found))
+		p.read(c, state, len(found), typing)
 	}
 
 	dims := InputProps{
@@ -205,11 +209,18 @@ func (p AutocompleteProps) Layout(c ayra.Context, state *Autocomplete) ayra.Dime
 }
 
 // read takes the keys the list answers to, and opens it when there is
-// something to show.
-func (p AutocompleteProps) read(c ayra.Context, state *Autocomplete, found int) {
-	if found > 0 {
+// something to say.
+//
+// Something to say is an entry, or -- while somebody is typing -- the words for
+// there being none. The second used to be left to chance: with nothing found the
+// list was neither opened nor closed, so it said "Nowhere by that name" only to a
+// person who had been shown a match a keystroke before, and a first query that
+// matched nothing drew nothing at all, which reads as a field that is not
+// listening.
+func (p AutocompleteProps) read(c ayra.Context, state *Autocomplete, found int, typing bool) {
+	if found > 0 || (typing && p.Empty != "") {
 		state.open.Open()
-	} else if p.Empty == "" {
+	} else {
 		state.open.Close()
 	}
 
@@ -254,7 +265,7 @@ func (p AutocompleteProps) list(c ayra.Context, state *Autocomplete, shown []int
 	inner.Constraints.Max.X = field.Size.X
 
 	panel := op.Record(c.Ops)
-	size := surface(inner, inner.Theme.Colours.Popover, inner.Theme.Colours.Border, controlRadius(inner), func(c ayra.Context) ayra.Dimensions {
+	size := bordered(inner, inner.Theme.Colours.Popover, inner.Theme.Colours.Border, controlRadius(inner), func(c ayra.Context) ayra.Dimensions {
 		if len(shown) == 0 {
 			return layout.UniformInset(10).Layout(c.Context, func(gtx layout.Context) layout.Dimensions {
 				return drawText(c.With(gtx), p.Empty, unit.Sp(c.Theme.Type.Small), c.Theme.Colours.MutedForeground, 1, text.Start, plain())
@@ -273,7 +284,11 @@ func (p AutocompleteProps) list(c ayra.Context, state *Autocomplete, shown []int
 				return suggestion(row, button, p.Entries[index], position == state.at)
 			}))
 		}
-		return layout.Flex{Axis: layout.Vertical}.Layout(c.Context, rows...)
+		// Inset by four, as the select's list is: a highlighted row painted to the
+		// edge of the panel covers its border and its rounded corners.
+		return layout.UniformInset(4).Layout(c.Context, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+		})
 	}).Size
 	drawn := panel.Stop()
 
@@ -298,16 +313,54 @@ func (a *Autocomplete) settle(text string) {
 	a.settled, a.filled = text, true
 }
 
-// suggestion draws one row of a list of suggestions.
+// suggestion draws one row of a list of suggestions: the entry, from the left,
+// across the whole width the list gives it.
+//
+// It was a small ghost button, and a button centres its label in the width it is
+// offered and shrinks to the label when it is offered none. So the same row was
+// centred in an autocomplete, where the list hands each row the field's width,
+// and a pill hugging its own text in the palette, where it hands none -- and in
+// neither was it a row of a list, which is what Kyse's command and combobox
+// entries are: text from the start, the highlight across the full width.
 func suggestion(c ayra.Context, state *Button, entry string, under bool) ayra.Dimensions {
-	variant := Ghost
-	if under {
-		// The row the keyboard is on is drawn the way a pressed one is, because
-		// there is no pointer over it to say so. Without this, the arrow keys
-		// move something invisible and return picks an entry nobody saw chosen.
-		variant = Secondary
+	c.Constraints.Min.X = c.Constraints.Max.X
+
+	return state.click.Layout(c.Context, func(gtx layout.Context) layout.Dimensions {
+		row := c.With(gtx)
+		row.Constraints.Min.X = row.Constraints.Max.X
+
+		measure := op.Record(row.Ops)
+		dims := layout.Inset{Top: 6, Bottom: 6, Left: 8, Right: 8}.Layout(row.Context, func(gtx layout.Context) layout.Dimensions {
+			return drawText(row.With(gtx), entry, unit.Sp(row.Theme.Type.Body), row.Theme.Colours.Foreground, 1, text.Start, plain())
+		})
+		drawn := measure.Stop()
+
+		close := announce(row, dims.Size, Announcement{Label: entry, Class: Pressable})
+		if fill := suggestionFill(row, under, state.Hovered(), state.Pressed()); fill.A > 0 {
+			paint.FillShape(row.Ops, fill, clip.UniformRRect(image.Rectangle{Max: dims.Size}, controlRadius(row)).Op(row.Ops))
+		}
+		drawn.Add(row.Ops)
+		close()
+		return dims
+	})
+}
+
+// suggestionFill is what is painted behind a row: nothing while it is at rest,
+// and the accent while the keyboard is on it or the pointer is.
+//
+// The row the keyboard is on is drawn the way a hovered one is, because there is
+// no pointer over it to say so. Without this, the arrow keys move something
+// invisible and return picks an entry nobody saw chosen. It is a function
+// because it is the whole of one decision, and a decision written inline is one
+// no test can ask about without drawing the row and reading pixels.
+func suggestionFill(c ayra.Context, under, hovered, held bool) color.NRGBA {
+	switch {
+	case held:
+		return press(c.Theme.Colours.Accent, true)
+	case under || hovered:
+		return c.Theme.Colours.Accent
 	}
-	return ButtonProps{Label: entry, Variant: variant, Size: Small}.Layout(c, state)
+	return color.NRGBA{}
 }
 
 // Palette is the state of a list of commands opened over the whole screen.
