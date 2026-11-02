@@ -51,7 +51,7 @@ func (p ItemProps) Layout(c ayra.Context, state *Button, trailing ayra.Widget) a
 // layout is Layout without the root part around it.
 func (p ItemProps) layout(c ayra.Context, state *Button, trailing ayra.Widget) ayra.Dimensions {
 	draw := func(c ayra.Context) ayra.Dimensions {
-		fill := p.fill(c)
+		fill := p.fillWhile(c, state)
 		return surface(c, fill, p.edge(c), controlRadius(c), func(c ayra.Context) ayra.Dimensions {
 			return layout.Inset{Top: 10, Bottom: 10, Left: 12, Right: 12}.Layout(c.Context, func(gtx layout.Context) layout.Dimensions {
 				inner := c.With(gtx)
@@ -100,6 +100,23 @@ func (p ItemProps) fill(c ayra.Context) color.NRGBA {
 		return c.Theme.Colours.Accent
 	}
 	return color.NRGBA{}
+}
+
+// fillWhile is the colour a row paints behind itself, with the pointer on it
+// counted.
+//
+// A row that answers a press says so when the pointer is over it: a wash of the
+// row's own ink, the one the buttons use, drawn only on a row that is not the
+// current one -- the current row already has a fill, and a wash over it would be
+// a second mark on the one row that needs none. Without it a menu, a sidebar and
+// a tree were lists of text that gave no sign which of them a press would land
+// on.
+func (p ItemProps) fillWhile(c ayra.Context, state *Button) color.NRGBA {
+	fill := p.fill(c)
+	if !p.Pressable || p.Selected || state == nil || !(state.Hovered() || state.Pressed()) {
+		return fill
+	}
+	return inkWash(c.Theme.Colours.Foreground, state.Pressed())
 }
 
 // edge is the line a row draws around itself.
