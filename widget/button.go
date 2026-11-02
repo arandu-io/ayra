@@ -113,15 +113,21 @@ func (p ButtonProps) Layout(c ayra.Context, state *Button) ayra.Dimensions {
 		return p.surface(inner, style, func(inner ayra.Context) ayra.Dimensions {
 			return insetOf(style.Padding).Layout(inner.Context, func(gtx layout.Context) layout.Dimensions {
 				content := c.With(gtx)
+				// The inset narrows the most the content may take but not the least,
+				// so the height a button was told to be is still the whole of it
+				// here, padding included. The content is given what is left of it.
+				content.Constraints.Min.Y = max(content.Constraints.Min.Y-c.Dp(unit.Dp(style.Padding.Top))-c.Dp(unit.Dp(style.Padding.Bottom)), 0)
 				shown := p.Label
 				if p.IconOnly && !p.Icon.IsZero() {
 					shown = ""
 				}
-				dims := buttonContent(content, shown, p.Icon, p.Trailing, style)
-				if p.Variant == Link && p.Custom == "" && p.Icon.IsZero() {
-					underline(content, dims, p.Label, style)
-				}
-				return dims
+				return centredVertically(content, func(content ayra.Context) ayra.Dimensions {
+					dims := buttonContent(content, shown, p.Icon, p.Trailing, style)
+					if p.Variant == Link && p.Custom == "" && p.Icon.IsZero() {
+						underline(content, dims, p.Label, style)
+					}
+					return dims
+				})
 			})
 		})
 	})
@@ -208,10 +214,17 @@ func (p ButtonProps) surface(c ayra.Context, style theme.Style, content ayra.Wid
 	dims := content(c)
 	drawn := measure.Stop()
 
+	// Where the content sits inside the surface, which is the origin unless the
+	// surface grew round it.
+	at := image.Point{}
 	if p.Size == Icon {
 		// Taken from the taller side, because a mark has to fit and a square
 		// that shrank to the narrower one would clip it.
 		side := max(dims.Size.X, dims.Size.Y)
+		// The content is centred in the square it was grown into. Left at the
+		// origin, a label wider than it is tall sat against the top edge of its
+		// own button, with the whole of the slack under it.
+		at = image.Pt((side-dims.Size.X)/2, (side-dims.Size.Y)/2)
 		dims.Size = image.Pt(side, side)
 	}
 
@@ -238,7 +251,9 @@ func (p ButtonProps) surface(c ayra.Context, style theme.Style, content ayra.Wid
 		paint.FillShape(c.Ops, border, stroke.Op())
 	}
 
+	centred := op.Offset(at).Push(c.Ops)
 	drawn.Add(c.Ops)
+	centred.Pop()
 	close()
 	return dims
 }
@@ -349,6 +364,42 @@ func underline(c ayra.Context, dims ayra.Dimensions, content string, style theme
 
 	rule := image.Rect(left, top, left+width, top+thickness)
 	paint.FillShape(c.Ops, style.Foreground.NRGBA(), clip.Rect(rule).Op())
+}
+
+// centredVertically draws content in the middle of the height the button was
+// given when that is more than the content needs.
+//
+// A button is given more height than its content when something beside it is
+// taller -- the second half of a split button, a segment in a row of taller
+// ones -- and a layout that was handed the extra room put the label at the top
+// of it, with the whole of the slack underneath. Nothing about that looked like
+// a layout fault: it looked like a button whose text was set too high.
+func centredVertically(c ayra.Context, content ayra.Widget) ayra.Dimensions {
+	room := c.Constraints.Min.Y
+	if room <= 0 {
+		return content(c)
+	}
+
+	// The content is asked for the height it needs and not the height it was
+	// given: text fills a minimum it is handed, and a label that was told to be
+	// tall drew itself at the top of that and reported the whole of it as its own.
+	natural := c
+	natural.Constraints.Min.Y = 0
+
+	measure := op.Record(c.Ops)
+	dims := content(natural)
+	drawn := measure.Stop()
+
+	shift := max((room-dims.Size.Y)/2, 0)
+	offset := op.Offset(image.Pt(0, shift)).Push(c.Ops)
+	drawn.Add(c.Ops)
+	offset.Pop()
+
+	dims.Size.Y = max(dims.Size.Y, room)
+	if dims.Baseline > 0 {
+		dims.Baseline += shift
+	}
+	return dims
 }
 
 // feedback is the fill a button draws while the pointer is over it or on it.
