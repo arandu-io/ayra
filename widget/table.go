@@ -149,6 +149,10 @@ func (p TableProps) row(c ayra.Context, values []string, padding unit.Dp, headin
 	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(c.Context, children...)
 }
 
+// toolbarGap is the room between the two ends of a toolbar, in points: what the
+// leading half leaves to the trailing one before the two touch.
+const toolbarGap = 8
+
 // ToolbarProps is a row of controls above the thing they act on.
 //
 // It is a layout rather than a set of buttons: what it owns is the rule under
@@ -177,9 +181,15 @@ func (p ToolbarProps) Layout(c ayra.Context, leading, trailing ayra.Widget) ayra
 						if trailing == nil {
 							return layout.Dimensions{}
 						}
-						side := inner.With(gtx)
-						side.Constraints.Min = image.Point{}
-						return trailing(side)
+						// Set apart from the leading half. That half takes the room
+						// that is left, and with nothing between them a field that
+						// fills it ended on the first pixel of the button beside it:
+						// the two read as one control with a seam.
+						return layout.Inset{Left: toolbarGap}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							side := inner.With(gtx)
+							side.Constraints.Min = image.Point{}
+							return trailing(side)
+						})
 					}),
 				)
 			})
