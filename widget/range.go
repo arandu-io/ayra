@@ -52,6 +52,23 @@ func (p SliderProps) Layout(c ayra.Context, state *Slider) ayra.Dimensions {
 	})
 }
 
+// colours answers the colour of the rail and of what is drawn over it: the
+// filled part and the handle.
+//
+// A disabled slider answers both opaque, half way to the page. Half of the alpha
+// was what they were given before, and the handle is drawn over the end of the
+// filled part, so a handle at half strength showed that end through it as a dark
+// crescent inside the knob. It is a function because it is the whole of one
+// decision, and a decision written inline is one no test can ask about without
+// drawing the slider and reading pixels.
+func (p SliderProps) colours(c ayra.Context) (rail, ink color.NRGBA) {
+	rail, ink = c.Theme.Colours.Muted, c.Theme.Colours.Primary
+	if p.Disabled {
+		rail, ink = unavailable(c, rail), unavailable(c, ink)
+	}
+	return rail, ink
+}
+
 // layout is Layout without the root part around it.
 func (p SliderProps) layout(c ayra.Context, state *Slider) ayra.Dimensions {
 	if p.Disabled {
@@ -70,14 +87,11 @@ func (p SliderProps) layout(c ayra.Context, state *Slider) ayra.Dimensions {
 	c.Constraints.Min = image.Pt(width, height)
 	state.value.Layout(c.Context, layout.Horizontal, unit.Dp(8))
 
-	fill, ink := c.Theme.Colours.Muted, c.Theme.Colours.Primary
-	if p.Disabled {
-		fill, ink = fade(fill), fade(ink)
-	}
+	fill, ink := p.colours(c)
 
 	middle := height / 2
-	rail := image.Rect(0, middle-track/2, width, middle+track/2)
-	paint.FillShape(c.Ops, fill, clip.UniformRRect(rail, track/2).Op(c.Ops))
+	bar := image.Rect(0, middle-track/2, width, middle+track/2)
+	paint.FillShape(c.Ops, fill, clip.UniformRRect(bar, track/2).Op(c.Ops))
 
 	travel := width - knob
 	at := knob/2 + int(float32(travel)*state.value.Value)

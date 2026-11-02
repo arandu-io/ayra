@@ -11,6 +11,7 @@ import (
 	"github.com/arandu-io/ayra/engine/op/paint"
 	"github.com/arandu-io/ayra/engine/unit"
 	engine "github.com/arandu-io/ayra/engine/widget"
+	"github.com/arandu-io/ayra/theme"
 )
 
 // Toggle is the state half of a control that is either on or off: a checkbox,
@@ -193,15 +194,7 @@ func drawBox(c ayra.Context, state *Toggle, disabled bool) ayra.Dimensions {
 	fill, border, ink := toggleColours(c, state.On(), disabled)
 
 	box := image.Rectangle{Max: image.Pt(side, side)}
-	shape := clip.UniformRRect(box, c.Dp(unit.Dp(4)))
-
-	if fill.A > 0 {
-		paint.FillShape(c.Ops, fill, shape.Op(c.Ops))
-	}
-	if border.A > 0 {
-		stroke := clip.Stroke{Path: shape.Path(c.Ops), Width: float32(hairline(c))}
-		paint.FillShape(c.Ops, border, stroke.Op())
-	}
+	paintBordered(c, box.Max, fill, border, c.Dp(unit.Dp(4)), hairline(c))
 
 	if state.On() {
 		drawTick(c, side, ink)
@@ -229,15 +222,7 @@ func drawDot(c ayra.Context, state *Toggle, disabled bool) ayra.Dimensions {
 	fill, border, ink := toggleColours(c, state.On(), disabled)
 
 	circle := image.Rectangle{Max: image.Pt(side, side)}
-	shape := clip.UniformRRect(circle, side/2)
-
-	if fill.A > 0 {
-		paint.FillShape(c.Ops, fill, shape.Op(c.Ops))
-	}
-	if border.A > 0 {
-		stroke := clip.Stroke{Path: shape.Path(c.Ops), Width: float32(hairline(c))}
-		paint.FillShape(c.Ops, border, stroke.Op())
-	}
+	paintBordered(c, circle.Max, fill, border, side/2, hairline(c))
 
 	if state.On() {
 		inset := side / 4
@@ -252,25 +237,11 @@ func drawDot(c ayra.Context, state *Toggle, disabled bool) ayra.Dimensions {
 func drawTrack(c ayra.Context, state *Toggle, disabled bool) ayra.Dimensions {
 	height := c.Dp(unit.Dp(20))
 	width := c.Dp(unit.Dp(36))
-	fill, border, knob := toggleColours(c, state.On(), disabled)
+	track, knob := switchColours(c, state.On(), disabled)
 
-	if !state.On() {
-		// An off switch is a filled track rather than an outline: an outlined
-		// one at this size reads as a disabled control, and disabled is a
-		// different thing that has to stay distinguishable.
-		fill = c.Theme.Colours.Muted
-		if disabled {
-			fill = fade(fill)
-		}
-	}
-
-	track := image.Rectangle{Max: image.Pt(width, height)}
-	shape := clip.UniformRRect(track, height/2)
-	paint.FillShape(c.Ops, fill, shape.Op(c.Ops))
-	if border.A > 0 && !state.On() {
-		stroke := clip.Stroke{Path: shape.Path(c.Ops), Width: float32(hairline(c))}
-		paint.FillShape(c.Ops, border, stroke.Op())
-	}
+	rail := image.Rectangle{Max: image.Pt(width, height)}
+	shape := clip.UniformRRect(rail, height/2)
+	paint.FillShape(c.Ops, track, shape.Op(c.Ops))
 
 	margin := max(c.Dp(unit.Dp(2)), 2)
 	size := height - 2*margin
@@ -281,7 +252,41 @@ func drawTrack(c ayra.Context, state *Toggle, disabled bool) ayra.Dimensions {
 	handle := image.Rect(left, margin, left+size, margin+size)
 	paint.FillShape(c.Ops, knob, clip.UniformRRect(handle, size/2).Op(c.Ops))
 
-	return ayra.Dimensions{Size: track.Max}
+	return ayra.Dimensions{Size: rail.Max}
+}
+
+// switchColours answers the colour of a switch's track and of its knob.
+//
+// Kyse's stylesheet, which this follows: the track is the primary when the
+// switch is on and the input colour when it is off, with no border; the knob is
+// the page's own colour, except in the dark scheme where it is the foreground
+// when off and the primary's foreground when on.
+//
+// The off knob used to be the mark colour of the other two controls, and the
+// mark of an unticked checkbox is nothing at all -- so an off switch drew a
+// bare track with no knob on it, which is a rounded rectangle and not a switch.
+// It is a function because it is the whole of one decision, and a decision
+// written inline is one no test can ask about without drawing the control and
+// reading pixels.
+func switchColours(c ayra.Context, on, disabled bool) (track, knob color.NRGBA) {
+	t := c.Theme
+	switch {
+	case on && t.Scheme == theme.Dark:
+		track, knob = t.Colours.Primary, t.Colours.PrimaryForeground
+	case on:
+		track, knob = t.Colours.Primary, t.Colours.Background
+	case t.Scheme == theme.Dark:
+		track, knob = t.Colours.Input, t.Colours.Foreground
+		// Kyse draws the dark off track at four fifths of the input colour.
+		track.A = uint8(int(track.A) * 4 / 5)
+	default:
+		track, knob = t.Colours.Input, t.Colours.Background
+	}
+
+	if disabled {
+		return unavailable(c, track), unavailable(c, knob)
+	}
+	return track, knob
 }
 
 // toggleColours answers the fill, the border and the mark for a control that is
@@ -289,17 +294,43 @@ func drawTrack(c ayra.Context, state *Toggle, disabled bool) ayra.Dimensions {
 //
 // Half opacity says "not now" rather than a grey of its own, for the reason a
 // button gives: a grey per state is a colour the palette has to name, and every
-// name is a chance for one of them to be wrong.
+// name is a chance for one of them to be wrong. The border is the input colour,
+// as Kyse's `border-input` has it, and not the border colour: in the dark scheme
+// the two are different strengths, and a checkbox whose outline was weaker than
+// the field beside it was the odd one out of every form.
 func toggleColours(c ayra.Context, on, disabled bool) (fill, border, ink color.NRGBA) {
 	transparent := color.NRGBA{}
 
-	fill, border, ink = transparent, c.Theme.Colours.Border, transparent
+	fill, border, ink = transparent, c.Theme.Colours.Input, transparent
 	if on {
 		fill, border, ink = c.Theme.Colours.Primary, transparent, c.Theme.Colours.PrimaryForeground
 	}
 
 	if disabled {
-		fill, border, ink = fade(fill), fade(border), fade(ink)
+		fill, border, ink = unavailable(c, fill), unavailable(c, border), unavailable(c, ink)
 	}
 	return fill, border, ink
+}
+
+// unavailable is a colour at half strength on the page, as an opaque colour.
+//
+// Opaque on purpose. Half of the alpha is what [fade] does, and it is right for
+// something that sits on the page alone; it is wrong for a mark that sits on
+// another mark -- the knob on its track, the thumb on the filled part of a
+// slider, the tick in its box -- because the one underneath shows through the
+// one on top. Kyse's stylesheet fades the whole control as one, which is each
+// of them mixed with the page and then laid over each other, and that is what
+// this answers. A colour with nothing in it stays nothing.
+func unavailable(c ayra.Context, ink color.NRGBA) color.NRGBA {
+	if ink.A == 0 {
+		return ink
+	}
+	page := c.Theme.Colours.Background
+	mix := func(over, under uint8, alpha int) uint8 {
+		return uint8((int(over)*alpha + int(under)*(255-alpha) + 127) / 255)
+	}
+	// First as it would be seen on the page, then half of that on the page.
+	a := int(ink.A)
+	seen := color.NRGBA{R: mix(ink.R, page.R, a), G: mix(ink.G, page.G, a), B: mix(ink.B, page.B, a), A: 255}
+	return color.NRGBA{R: mix(seen.R, page.R, 128), G: mix(seen.G, page.G, 128), B: mix(seen.B, page.B, 128), A: 255}
 }
