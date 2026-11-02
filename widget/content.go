@@ -12,6 +12,7 @@ import (
 	"github.com/arandu-io/ayra/engine/op/paint"
 	"github.com/arandu-io/ayra/engine/text"
 	"github.com/arandu-io/ayra/engine/unit"
+	"github.com/arandu-io/ayra/theme"
 )
 
 // FigureProps is something shown with a caption under it.
@@ -151,9 +152,16 @@ func marked(c ayra.Context, match string, size unit.Sp, ink color.NRGBA) ayra.Di
 	dims := drawText(c, match, size, ink, 1, text.Start, semibold())
 	drawn := measure.Stop()
 
-	paint.FillShape(c.Ops, wash(c.Theme.Colours.Primary), clip.Rect(image.Rectangle{Max: dims.Size}).Op())
+	paint.FillShape(c.Ops, matchWash(c.Theme), clip.Rect(image.Rectangle{Max: dims.Size}).Op())
 	drawn.Add(c.Ops)
 	return dims
+}
+
+// matchWash is the wash behind a match: a fifth of the primary colour over the page,
+// in either scheme, which is what is left of a highlighter in a palette with no
+// hue. A tenth was too little to see against white.
+func matchWash(t theme.Theme) color.NRGBA {
+	return translucent(t.Colours.Primary, t.Colours.Background, 0.2)
 }
 
 // FeedProps is a column of entries in time order.

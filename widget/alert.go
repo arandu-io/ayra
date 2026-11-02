@@ -2,6 +2,7 @@ package widget
 
 import (
 	"image/color"
+	"math"
 
 	"github.com/arandu-io/ayra"
 	"github.com/arandu-io/ayra/engine/font"
@@ -121,13 +122,74 @@ func (p AlertProps) Layout(c ayra.Context) ayra.Dimensions {
 // pairs drift.
 func (p AlertProps) colours(t theme.Theme) (fill, ink, border color.NRGBA) {
 	if p.Severity == Failure {
-		return wash(t.Colours.Destructive), t.Colours.Destructive, t.Colours.Destructive
+		return wash(t, t.Colours.Destructive), t.Colours.Destructive, t.Colours.Destructive
 	}
 	return t.Colours.Muted, t.Colours.MutedForeground, t.Colours.Border
 }
 
-// wash is a colour at the opacity a background can carry text over.
-func wash(c color.NRGBA) color.NRGBA {
-	c.A = 26
-	return c
+// wash is a colour at the strength a background can carry text over: a tenth of
+// it over the page in the light scheme and a fifth in the dark one, which is the
+// stylesheet's own pair for a tinted fill.
+func wash(t theme.Theme, c color.NRGBA) color.NRGBA {
+	strength := float32(0.1)
+	if t.Scheme == theme.Dark {
+		strength = 0.2
+	}
+	return translucent(c, t.Colours.Background, strength)
+}
+
+// translucent answers ink as it has to be handed to the painter to land where
+// the browser puts it when it is mixed over the ground at the given strength.
+//
+// The browser mixes the colours as they are written, so "10 percent of this
+// over that" is a tenth of one added to nine tenths of the other, channel by
+// channel. The painter does not: it converts both to linear light, mixes there
+// and converts back. Handing it a straight alpha of 10 percent therefore draws
+// a wash that is far too strong on a dark ground -- a tenth of near-white over
+// near-black comes out at a third of the way up -- and far too weak on a light
+// one, where the same tenth of near-black barely marks the white. That is why
+// the shade of every icon, the tint of a failure and the mark behind a search
+// hit were heavy in one scheme and invisible in the other.
+//
+// So the alpha is solved for instead of written: the one that, mixed the way
+// the painter mixes, lands on what the browser's mix lands on. The ground is
+// what the colour is drawn over, which for a thing on a page is the page.
+func translucent(ink, ground color.NRGBA, strength float32) color.NRGBA {
+	in := [3]float64{linearLight(ink.R), linearLight(ink.G), linearLight(ink.B)}
+	under := [3]float64{linearLight(ground.R), linearLight(ground.G), linearLight(ground.B)}
+	wanted := [3]uint8{
+		mixed(ink.R, ground.R, strength), mixed(ink.G, ground.G, strength), mixed(ink.B, ground.B, strength),
+	}
+
+	// Three channels and one alpha: the least-squares one, which is exact when
+	// the ink and the ground are greys and as close as one number gets when they
+	// are not.
+	var along, across float64
+	for i := range in {
+		span := in[i] - under[i]
+		along += (linearLight(wanted[i]) - under[i]) * span
+		across += span * span
+	}
+	alpha := float64(strength)
+	if across > 0 {
+		alpha = along / across
+	}
+	ink.A = uint8(min(max(alpha, 1.0/255), 1)*255 + 0.5)
+	return ink
+}
+
+// mixed is the browser's mix of two channels: strength of the first and the rest
+// of the second.
+func mixed(ink, ground uint8, strength float32) uint8 {
+	return uint8(float32(ink)*strength + float32(ground)*(1-strength) + 0.5)
+}
+
+// linearLight is a channel as the painter mixes it: the brightness the number
+// stands for, from 0 to 1, and not the number.
+func linearLight(channel uint8) float64 {
+	v := float64(channel) / 255
+	if v <= 0.04045 {
+		return v / 12.92
+	}
+	return math.Pow((v+0.055)/1.055, 2.4)
 }

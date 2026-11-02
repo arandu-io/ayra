@@ -47,3 +47,54 @@ func TestTheAccentToneReadsOnTheGroundItIsDrawnOn(t *testing.T) {
 		}
 	}
 }
+
+// paintedOver is what the painter makes of a colour with an alpha over an opaque
+// ground: the mix done in linear light, converted back.
+func paintedOver(ink, ground color.NRGBA) color.NRGBA {
+	a := float64(ink.A) / 255
+	channel := func(i, g uint8) uint8 {
+		lin := linearLight(i)*a + linearLight(g)*(1-a)
+		v := 1.055*math.Pow(lin, 1/2.4) - 0.055
+		if lin <= 0.0031308 {
+			v = lin * 12.92
+		}
+		return uint8(math.Round(v * 255))
+	}
+	return color.NRGBA{R: channel(ink.R, ground.R), G: channel(ink.G, ground.G), B: channel(ink.B, ground.B), A: 255}
+}
+
+// TestATranslucentColourLandsWhereTheBrowserPutsIt is the premise of every wash
+// in the package: the painter mixes in linear light and the stylesheet mixes the
+// numbers as they are written, so a straight tenth of alpha was a different
+// colour in each scheme. Here the colour handed to the painter is mixed the way
+// the painter mixes it and compared with the stylesheet's mix.
+func TestATranslucentColourLandsWhereTheBrowserPutsIt(t *testing.T) {
+	for name, scheme := range map[string]theme.Scheme{"light": theme.Light, "dark": theme.Dark} {
+		th := theme.New(scheme)
+		for what, ink := range map[string]color.NRGBA{
+			"primary": th.Colours.Primary, "destructive": th.Colours.Destructive, "foreground": th.Colours.Foreground,
+		} {
+			for _, strength := range []float32{0.1, 0.2} {
+				got := paintedOver(translucent(ink, th.Colours.Background, strength), th.Colours.Background)
+				want := color.NRGBA{
+					R: mixed(ink.R, th.Colours.Background.R, strength),
+					G: mixed(ink.G, th.Colours.Background.G, strength),
+					B: mixed(ink.B, th.Colours.Background.B, strength),
+					A: 255,
+				}
+				if distance(got, want) > 6 {
+					t.Errorf("%s %s at %.0f%% lands on %v, want the stylesheet's %v", name, what, strength*100, got, want)
+				}
+
+				// And the straight alpha it replaces does not, which is why it
+				// is not used: this is what keeps the test from passing on a
+				// premise that is no longer true of the painter.
+				straight := ink
+				straight.A = uint8(strength*255 + 0.5)
+				if scheme == theme.Dark && ink == th.Colours.Foreground && distance(paintedOver(straight, th.Colours.Background), want) <= 6 {
+					t.Errorf("a straight %.0f%% alpha now lands on the stylesheet's mix: the painter has changed and translucent is no longer needed", strength*100)
+				}
+			}
+		}
+	}
+}

@@ -87,11 +87,37 @@ func DrawIcon(c ayra.Context, icon icons.Icon, pixels int, ink color.NRGBA) {
 	scale := float32(pixels) / icons.Size
 
 	if icon.Shade() != "" {
-		shade := ink
-		shade.A /= 5
-		fillPath(c.Ops, icon.Shade(), scale, shade)
+		fillPath(c.Ops, icon.Shade(), scale, shadeOf(c.Theme, ink))
 	}
 	fillPath(c.Ops, icon.Body(), scale, ink)
+}
+
+// shadeOf is the ink of an icon's lighter half: a fifth of the body's strength,
+// as the stylesheet draws it, over whichever of the page's two extremes the ink
+// is furthest from -- an icon is always drawn on a ground it contrasts with,
+// and the ink alone says which. A straight fifth of alpha is not that fifth:
+// see [translucent], which is why a gear drawn in the dark scheme was a solid
+// grey disc.
+func shadeOf(t theme.Theme, ink color.NRGBA) color.NRGBA {
+	ground := t.Colours.Background
+	if far := t.Colours.Foreground; contrastOf(ink, far) > contrastOf(ink, ground) {
+		ground = far
+	}
+	shade := translucent(color.NRGBA{R: ink.R, G: ink.G, B: ink.B, A: 255}, ground, 0.2)
+	// What the ink already gave up, a disabled icon's half strength, is kept.
+	shade.A = uint8(uint16(shade.A) * uint16(ink.A) / 255)
+	return shade
+}
+
+// contrastOf is how far apart two colours are in brightness, as a ratio that
+// needs no ground: enough to tell which of two extremes an ink is nearer to.
+func contrastOf(a, b color.NRGBA) float64 {
+	la := 0.2126*linearLight(a.R) + 0.7152*linearLight(a.G) + 0.0722*linearLight(a.B)
+	lb := 0.2126*linearLight(b.R) + 0.7152*linearLight(b.G) + 0.0722*linearLight(b.B)
+	if la < lb {
+		la, lb = lb, la
+	}
+	return (la + 0.05) / (lb + 0.05)
 }
 
 // parsed keeps the segments of every path drawn, by the path that was parsed. An
