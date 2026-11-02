@@ -3,6 +3,7 @@ package widget_test
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"testing"
 
 	"github.com/arandu-io/ayra"
@@ -91,4 +92,54 @@ func TestACornerLargerThanTheShapeIsTheLargestItCanHave(t *testing.T) {
 			t.Errorf("%s with a corner of 999 points is not the pill it was asked to be", name)
 		}
 	}
+}
+
+// strongestInk is the pixel of a picture furthest from its ground, which for
+// text on a plain ground is the ink: the stems of the letters cover whole
+// pixels at two to the point.
+func strongestInk(img *image.RGBA, ground color.NRGBA) color.NRGBA {
+	var far color.NRGBA
+	best := -1
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
+			p := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+			d := int(p.R) - int(ground.R)
+			if d < 0 {
+				d = -d
+			}
+			if d > best {
+				best, far = d, p
+			}
+		}
+	}
+	return far
+}
+
+// TestALabelIsReadInTheInkOfTheTextAroundIt: the stylesheet gives a label no
+// colour of its own, and the native one was set in the muted grey of a hint --
+// so the disabled label, drawn at half of that, was nearly the colour of the
+// enabled one.
+func TestALabelIsReadInTheInkOfTheTextAroundIt(t *testing.T) {
+	for name, scheme := range map[string]theme.Scheme{"light": theme.Light, "dark": theme.Dark} {
+		th := theme.New(scheme)
+		draw := func(props widget.LabelProps) color.NRGBA {
+			return strongestInk(contentPicture(t, scheme, 160, 24, func(c ayra.Context) ayra.Dimensions { return props.Layout(c) }), th.Colours.Background)
+		}
+		ink := th.Colours.Foreground
+
+		enabled, disabled := draw(widget.LabelProps{Text: "Workspace"}), draw(widget.LabelProps{Text: "Workspace", Disabled: true})
+		if gap := absDiff(enabled.R, ink.R); gap > 40 {
+			t.Errorf("%s: the label is drawn at %v, %d from the ink of the text around it %v", name, enabled, gap, ink)
+		}
+		if gap := absDiff(enabled.R, disabled.R); gap < 60 {
+			t.Errorf("%s: a disabled label (%v) is only %d from an enabled one (%v)", name, disabled, gap, enabled)
+		}
+	}
+}
+
+func absDiff(a, b uint8) int {
+	if a > b {
+		return int(a - b)
+	}
+	return int(b - a)
 }

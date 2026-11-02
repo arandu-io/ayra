@@ -4,6 +4,7 @@ import (
 	"image"
 
 	"github.com/arandu-io/ayra"
+	"github.com/arandu-io/ayra/engine/font"
 	"github.com/arandu-io/ayra/engine/layout"
 	"github.com/arandu-io/ayra/engine/op/clip"
 	"github.com/arandu-io/ayra/engine/op/paint"
@@ -35,8 +36,13 @@ func (p LabelProps) PartNames() []string { return []string{"root"} }
 
 // Layout draws the label and returns the room it took.
 func (p LabelProps) Layout(c ayra.Context) ayra.Dimensions {
+	// The ink of the text around it, not the muted one: the stylesheet gives a
+	// label no colour of its own and a medium weight, because it names a field
+	// and is read before the field is. In the muted ink it sat at the strength
+	// of a hint and, with the disabled label drawn at half of that, an
+	// available field and an unavailable one were named in nearly the same grey.
 	style := c.Theme.Resolve("label", "root", p.VariantName("default"), theme.Style{
-		Foreground: theme.Colour(c.Theme.Colours.MutedForeground),
+		Foreground: theme.Colour(c.Theme.Colours.Foreground),
 		Font:       theme.Font{Size: theme.Pt(c.Theme.Type.Small)},
 	}, p.ComponentProps)
 	if p.Disabled {
@@ -51,7 +57,7 @@ func (p LabelProps) Layout(c ayra.Context) ayra.Dimensions {
 		content += " *"
 	}
 	return insetOf(style.Padding).Layout(c.Context, func(gtx layout.Context) layout.Dimensions {
-		return drawPart(c.With(gtx), content, style, unit.Sp(c.Theme.Type.Small), 1, text.Start, plain())
+		return drawPart(c.With(gtx), content, style, unit.Sp(c.Theme.Type.Small), 1, text.Start, font.Font{Weight: font.Medium})
 	})
 }
 
