@@ -77,8 +77,16 @@ func (p AlertProps) Layout(c ayra.Context) ayra.Dimensions {
 		Padding:    theme.Uniform(12),
 	}, p.ComponentProps)
 	root.Padding.Right += p.endRoom
+	// The title of a note is read in the ink of the page and only the sentence
+	// under it is muted, which is the stylesheet's: the band carries "card
+	// foreground" and its section the muted one. A note whose title was as grey
+	// as its detail had no first line.
+	titleInk := ink
+	if p.Severity == Note {
+		titleInk = c.Theme.Colours.Foreground
+	}
 	title := c.Theme.Resolve("alert", "title", variant, theme.Style{
-		Foreground: theme.Colour(ink),
+		Foreground: theme.Colour(titleInk),
 		Font:       theme.Font{Size: theme.Pt(c.Theme.Type.Body)},
 	}, p.ComponentProps)
 	message := c.Theme.Resolve("alert", "message", variant, theme.Style{
