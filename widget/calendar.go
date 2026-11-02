@@ -7,8 +7,12 @@ import (
 
 	"github.com/arandu-io/ayra"
 	"github.com/arandu-io/ayra/engine/layout"
+	"github.com/arandu-io/ayra/engine/op"
+	"github.com/arandu-io/ayra/engine/op/clip"
+	"github.com/arandu-io/ayra/engine/op/paint"
 	"github.com/arandu-io/ayra/engine/text"
 	"github.com/arandu-io/ayra/engine/unit"
+	"github.com/arandu-io/ayra/theme"
 )
 
 // Calendar is the state half of a grid of days: which month is shown, what is
@@ -312,8 +316,24 @@ func (p CalendarProps) weeks(c ayra.Context, state *Calendar, days [42]time.Time
 	return layout.Flex{Axis: layout.Vertical}.Layout(c.Context, rows...)
 }
 
+// dayCell is the side of one cell of the grid, in points: the square a day is
+// pressed in, as Kyse's size-9 day button is.
+const dayCell unit.Dp = 36
+
 // day draws one cell.
+//
+// The cell is a square of [dayCell] points, centred in the share of the row it
+// is given, with the number centred inside it. It used to ask the button for a
+// minimum height instead, and that was the fault: a button's inset is added to
+// the room it is asked for, so a cell asked to be 36 points tall came out 48,
+// and the label sat at the top of a tall pill rather than in the middle of a
+// square. The inset is now chosen so that the button's own height is the side,
+// which puts the number in the middle without the button having to centre
+// anything.
 func (p CalendarProps) day(c ayra.Context, state *Calendar, day time.Time, index int) ayra.Dimensions {
+	side := c.Dp(dayCell)
+	width := c.Constraints.Max.X
+
 	if day.IsZero() {
 		// The days before the first and after the last are blank rather than
 		// showing the neighbouring month's numbers: a grid with two months of
@@ -327,7 +347,7 @@ func (p CalendarProps) day(c ayra.Context, state *Calendar, day time.Time, index
 		// beginning on a Tuesday drew its first day under Monday. Nothing
 		// failed: the numbers were right, the grid was square, and it was the
 		// wrong weekday.
-		return ayra.Dimensions{Size: image.Pt(c.Constraints.Min.X, c.Dp(unit.Dp(36)))}
+		return ayra.Dimensions{Size: image.Pt(c.Constraints.Min.X, side)}
 	}
 
 	allowed := p.allowed(day)
@@ -339,18 +359,80 @@ func (p CalendarProps) day(c ayra.Context, state *Calendar, day time.Time, index
 	case selected, p.edge(day):
 		variant = Default
 	case p.within(day):
-		variant = Secondary
+		// The band behind the day carries the colour, so the button on it is
+		// the plain one: a filled button per day drew each day of a period as
+		// its own rounded tile, with a notch between every two of them.
+		variant = Ghost
 	case today:
 		variant = Outline
 	}
 
-	c.Constraints.Min.Y = c.Dp(unit.Dp(36))
-	return ButtonProps{
-		Label:    strconv.Itoa(day.Day()),
-		Variant:  variant,
-		Size:     Small,
-		Disabled: !allowed,
-	}.Layout(c, &state.days[index])
+	box := min(side, width)
+	if width <= 0 {
+		box = side
+	}
+	left, right := p.band(day, width)
+	if right > left {
+		band := image.Rect(left, 0, right, side)
+		paint.FillShape(c.Ops, c.Theme.Colours.Secondary, clip.Rect(band).Op())
+	}
+
+	pad := dayInset(c, box)
+	outer := c.Context
+	outer.Constraints.Min = image.Pt(width, side)
+	outer.Constraints.Max.Y = max(outer.Constraints.Max.Y, side)
+	return layout.Center.Layout(outer, func(gtx layout.Context) layout.Dimensions {
+		cell := c.With(gtx)
+		cell.Constraints.Min = image.Pt(box, 0)
+		cell.Constraints.Max.X = box
+		return ButtonProps{
+			ComponentProps: ComponentProps{Style: theme.Style{Padding: pad}},
+			Label:          strconv.Itoa(day.Day()),
+			Variant:        variant,
+			Size:           Small,
+			Disabled:       !allowed,
+		}.Layout(cell, &state.days[index])
+	})
+}
+
+// dayInset is the inset that makes a day button exactly side pixels tall: what
+// is left of the side after one line of its label, shared between the top and
+// the bottom in whole pixels, so that an odd remainder is a pixel more below
+// than above rather than a button a pixel taller than its cell.
+func dayInset(c ayra.Context, side int) theme.Insets {
+	style := ButtonProps{Size: Small}.style(c.Theme)
+	measure := op.Record(c.Ops)
+	probe := c
+	probe.Constraints.Min = image.Point{}
+	line := buttonLabel(probe, "30", style).Size.Y
+	measure.Stop()
+
+	perDp := c.Metric.PxPerDp
+	if perDp <= 0 {
+		perDp = 1
+	}
+	extra := max(side-line, 0)
+	top := extra / 2
+	return theme.Inset(float32(top)/perDp, 0, float32(extra-top)/perDp, 0)
+}
+
+// band answers the stretch of a cell, in pixels from its left edge, that the
+// marked period colours behind the day: the whole cell for a day inside it, the
+// half toward the period for the day it starts or ends on, and nothing for any
+// other day or for a period of one day.
+func (p CalendarProps) band(day time.Time, width int) (left, right int) {
+	from, to := p.Range[0], p.Range[1]
+	switch {
+	case p.within(day):
+		return 0, width
+	case from.IsZero() || to.IsZero() || sameDay(from, to):
+		return 0, 0
+	case sameDay(day, from):
+		return width / 2, width
+	case sameDay(day, to):
+		return 0, width / 2
+	}
+	return 0, 0
 }
 
 // edge reports whether a day is one end of the marked period.
