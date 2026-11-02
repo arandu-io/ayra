@@ -346,8 +346,9 @@ func (p ButtonGroupProps) layout(c ayra.Context, state *Group) ayra.Dimensions {
 	}
 
 	total := image.Pt(width, height)
-	shape := clip.UniformRRect(image.Rectangle{Max: total}, controlRadius(c))
-	paint.FillShape(c.Ops, c.Theme.Colours.Background, shape.Op(c.Ops))
+	radius := controlRadius(c)
+	shape := clip.UniformRRect(image.Rectangle{Max: total}, fitRadius(radius, total))
+	paintShape(c, total, c.Theme.Colours.Background, color.NRGBA{}, radius, 0)
 
 	// The cells are cut to the shape of the group rather than each rounding its
 	// own corners, which is what makes them one object.
@@ -367,8 +368,8 @@ func (p ButtonGroupProps) layout(c ayra.Context, state *Group) ayra.Dimensions {
 	}
 	cut.Pop()
 
-	stroke := clip.Stroke{Path: shape.Path(c.Ops), Width: float32(thickness)}
-	paint.FillShape(c.Ops, c.Theme.Colours.Border, stroke.Op())
+	// The group's outline goes over the cells, inside the box like every border.
+	paintShape(c, total, color.NRGBA{}, c.Theme.Colours.Border, radius, thickness)
 
 	return ayra.Dimensions{Size: total}
 }

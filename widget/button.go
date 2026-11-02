@@ -235,8 +235,6 @@ func (p ButtonProps) surface(c ayra.Context, style theme.Style, content ayra.Wid
 	}
 
 	radius := c.Dp(unit.Dp(style.Radius.Points()))
-	rect := image.Rectangle{Max: dims.Size}
-	shape := clip.UniformRRect(rect, radius)
 
 	// Announced against the button's own shape rather than inside the press
 	// target. A disabled control registers no target -- there is nothing to
@@ -245,17 +243,11 @@ func (p ButtonProps) surface(c ayra.Context, style theme.Style, content ayra.Wid
 	// nothing saying it was unavailable, which reads as ordinary text.
 	close := announce(c, dims.Size, Announcement{Label: p.Label, Class: Pressable, Disabled: p.Disabled})
 
-	if fill.A > 0 {
-		paint.FillShape(c.Ops, fill, shape.Op(c.Ops))
+	width := hairline(c)
+	if style.BorderWidth.IsSet() {
+		width = c.Dp(unit.Dp(style.BorderWidth.Points()))
 	}
-	if border.A > 0 {
-		width := c.Dp(unit.Dp(1))
-		if style.BorderWidth.IsSet() {
-			width = c.Dp(unit.Dp(style.BorderWidth.Points()))
-		}
-		stroke := clip.Stroke{Path: shape.Path(c.Ops), Width: float32(width)}
-		paint.FillShape(c.Ops, border, stroke.Op())
-	}
+	paintShape(c, dims.Size, fill, border, radius, width)
 
 	centred := op.Offset(at).Push(c.Ops)
 	drawn.Add(c.Ops)

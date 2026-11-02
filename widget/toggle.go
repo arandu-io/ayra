@@ -194,7 +194,7 @@ func drawBox(c ayra.Context, state *Toggle, disabled bool) ayra.Dimensions {
 	fill, border, ink := toggleColours(c, state.On(), disabled)
 
 	box := image.Rectangle{Max: image.Pt(side, side)}
-	paintBordered(c, box.Max, fill, border, c.Dp(unit.Dp(4)), hairline(c))
+	paintShape(c, box.Max, fill, border, c.Dp(unit.Dp(4)), hairline(c))
 
 	if state.On() {
 		drawTick(c, side, ink)
@@ -222,7 +222,7 @@ func drawDot(c ayra.Context, state *Toggle, disabled bool) ayra.Dimensions {
 	fill, border, ink := toggleColours(c, state.On(), disabled)
 
 	circle := image.Rectangle{Max: image.Pt(side, side)}
-	paintBordered(c, circle.Max, fill, border, side/2, hairline(c))
+	paintShape(c, circle.Max, fill, border, side/2, hairline(c))
 
 	if state.On() {
 		inset := side / 4

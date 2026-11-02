@@ -265,7 +265,7 @@ func (p AutocompleteProps) list(c ayra.Context, state *Autocomplete, shown []int
 	inner.Constraints.Max.X = field.Size.X
 
 	panel := op.Record(c.Ops)
-	size := bordered(inner, inner.Theme.Colours.Popover, inner.Theme.Colours.Border, controlRadius(inner), func(c ayra.Context) ayra.Dimensions {
+	size := surface(inner, inner.Theme.Colours.Popover, inner.Theme.Colours.Border, controlRadius(inner), func(c ayra.Context) ayra.Dimensions {
 		if len(shown) == 0 {
 			return layout.UniformInset(10).Layout(c.Context, func(gtx layout.Context) layout.Dimensions {
 				return drawText(c.With(gtx), p.Empty, unit.Sp(c.Theme.Type.Small), c.Theme.Colours.MutedForeground, 1, text.Start, plain())

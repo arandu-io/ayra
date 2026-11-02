@@ -188,7 +188,7 @@ func (p ImageProps) Layout(c ayra.Context, state *Image) ayra.Dimensions {
 		height = c.Dp(p.Height)
 	}
 	size := image.Pt(width, height)
-	radius := fitRadius(c.Dp(unit.Dp(style.Radius.Points())), size)
+	radius := c.Dp(unit.Dp(style.Radius.Points()))
 
 	close := func() {}
 	if p.Alt != "" {
@@ -239,7 +239,7 @@ func DrawImage(c ayra.Context, picture paint.ImageOp, size image.Point, fit Fit,
 	}
 	offset := f32.Pt((float32(size.X)-float32(source.X)*scaleX)/2, (float32(size.Y)-float32(source.Y)*scaleY)/2)
 
-	defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(c.Ops).Pop()
+	defer clip.UniformRRect(image.Rectangle{Max: size}, fitRadius(radius, size)).Push(c.Ops).Pop()
 	defer op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(scaleX, scaleY)).Offset(offset)).Push(c.Ops).Pop()
 	picture.Add(c.Ops)
 	paint.PaintOp{}.Add(c.Ops)

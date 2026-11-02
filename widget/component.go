@@ -171,16 +171,43 @@ func insetOf(i theme.Insets) layout.Inset {
 }
 
 // paintShape fills and strokes the rounded rectangle of a size, under a style
-// whose radius and border width are already in pixels.
+// whose radius and border width are already in pixels. It is the one place the
+// package draws a box: every surface, badge, skeleton, bar and avatar goes
+// through it, so the two rules below are written once.
+//
+// The border is drawn inside the box, as a CSS border is. A stroke is centred on
+// the path it follows, so one drawn along the edge puts half of its width
+// outside: where nothing clips it, the border is a pixel wider than asked and
+// spills over its neighbour; where the control is a press target, which clips to
+// its own size, the outer half is cut off and the border is a pixel thinner. In
+// the dark scheme at two pixels to the point the same hairline was two pixels on
+// a field and one on an outline button, in the one form. So the shape is
+// clipped to itself and stroked at twice the width, and exactly the inner half
+// is left -- which holds for an odd width as well, where there is no whole pixel
+// to pull the path in by.
+//
+// The radius is capped at half of the shorter side, the most a rounded rectangle
+// can have ([fitRadius]); a product that writes 999 for a pill gets a pill.
 func paintShape(c ayra.Context, size image.Point, fill, border color.NRGBA, radius, width int) {
-	shape := clip.UniformRRect(image.Rectangle{Max: size}, radius)
+	shape := clip.UniformRRect(image.Rectangle{Max: size}, fitRadius(radius, size))
 	if fill.A > 0 {
 		paint.FillShape(c.Ops, fill, shape.Op(c.Ops))
 	}
 	if border.A > 0 && width > 0 {
-		stroke := clip.Stroke{Path: shape.Path(c.Ops), Width: float32(width)}
+		inside := shape.Push(c.Ops)
+		stroke := clip.Stroke{Path: shape.Path(c.Ops), Width: float32(2 * width)}
 		paint.FillShape(c.Ops, border, stroke.Op())
+		inside.Pop()
 	}
+}
+
+// fitRadius is a corner no larger than half of the shorter side of the shape it
+// rounds, which is the most a rounded rectangle can have. Past that the two
+// arcs on one edge cross before they meet, and what is drawn is a notch where a
+// curve was asked for -- which is what CSS's "rounded as far as it goes" is, and
+// what a product writes as a radius of 999 when it wants a pill.
+func fitRadius(radius int, size image.Point) int {
+	return max(min(radius, min(size.X, size.Y)/2), 0)
 }
 
 // surfaceWidth is surface with the border width chosen.

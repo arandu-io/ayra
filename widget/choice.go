@@ -114,7 +114,7 @@ func (p SelectProps) closed(c ayra.Context, state *Select) ayra.Dimensions {
 
 	return state.open.click.Layout(c.Context, func(gtx layout.Context) layout.Dimensions {
 		inner := c.With(gtx)
-		return bordered(inner, inner.Theme.Colours.Background, border, controlRadius(inner), func(c ayra.Context) ayra.Dimensions {
+		return surface(inner, inner.Theme.Colours.Background, border, controlRadius(inner), func(c ayra.Context) ayra.Dimensions {
 			return layout.Inset{Top: 10, Bottom: 10, Left: 12, Right: 12}.Layout(c.Context, func(gtx layout.Context) layout.Dimensions {
 				row := c.With(gtx)
 				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(row.Context,
@@ -188,7 +188,7 @@ func (p SelectProps) list(c ayra.Context, state *Select, closed ayra.Dimensions)
 	inner.Constraints.Min.X = closed.Size.X
 	inner.Constraints.Max.X = closed.Size.X
 
-	size := bordered(inner, inner.Theme.Colours.Popover, inner.Theme.Colours.Border, controlRadius(inner), func(c ayra.Context) ayra.Dimensions {
+	size := surface(inner, inner.Theme.Colours.Popover, inner.Theme.Colours.Border, controlRadius(inner), func(c ayra.Context) ayra.Dimensions {
 		return layout.UniformInset(4).Layout(c.Context, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(c.With(gtx).Context, children...)
 		})

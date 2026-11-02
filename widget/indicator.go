@@ -2,12 +2,11 @@ package widget
 
 import (
 	"image"
+	"image/color"
 
 	"github.com/arandu-io/ayra"
 	"github.com/arandu-io/ayra/engine/font"
 	"github.com/arandu-io/ayra/engine/layout"
-	"github.com/arandu-io/ayra/engine/op/clip"
-	"github.com/arandu-io/ayra/engine/op/paint"
 	"github.com/arandu-io/ayra/engine/text"
 	"github.com/arandu-io/ayra/engine/unit"
 	"github.com/arandu-io/ayra/theme"
@@ -98,29 +97,18 @@ func (p ProgressProps) Layout(c ayra.Context) ayra.Dimensions {
 	if fill.Radius.IsSet() {
 		barRadius = c.Dp(unit.Dp(fill.Radius.Points()))
 	}
-	trackRadius = fitRadius(trackRadius, track.Size())
-	paint.FillShape(c.Ops, root.Background.NRGBA(), clip.UniformRRect(track, trackRadius).Op(c.Ops))
+	paintShape(c, track.Size(), root.Background.NRGBA(), color.NRGBA{}, trackRadius, 0)
 
 	if !p.Indeterminate {
 		fraction := min(max(p.Fraction, 0), 1)
 		filled := int(float32(width) * fraction)
 		if filled > 0 {
 			bar := image.Rect(0, 0, max(filled, height), height)
-			barRadius = fitRadius(barRadius, bar.Size())
-			paint.FillShape(c.Ops, fill.Background.NRGBA(), clip.UniformRRect(bar, barRadius).Op(c.Ops))
+			paintShape(c, bar.Size(), fill.Background.NRGBA(), color.NRGBA{}, barRadius, 0)
 		}
 	}
 
 	return ayra.Dimensions{Size: track.Max}
-}
-
-// fitRadius is a corner no larger than half of the shorter side of the shape it
-// rounds, which is the most a rounded rectangle can have. Past that the two
-// arcs on one edge cross before they meet, and what is drawn is a notch where a
-// curve was asked for -- which is what CSS's "rounded as far as it goes" is, and
-// what a product writes as a radius of 999 when it wants a pill.
-func fitRadius(radius int, size image.Point) int {
-	return max(min(radius, min(size.X, size.Y)/2), 0)
 }
 
 // AvatarProps is the mark that stands for a person.
@@ -166,9 +154,9 @@ func (p AvatarProps) Layout(c ayra.Context) ayra.Dimensions {
 	circle := image.Rectangle{Max: image.Pt(side, side)}
 	radius := side / 2
 	if root.Radius.IsSet() {
-		radius = fitRadius(c.Dp(unit.Dp(root.Radius.Points())), circle.Size())
+		radius = c.Dp(unit.Dp(root.Radius.Points()))
 	}
-	paint.FillShape(c.Ops, root.Background.NRGBA(), clip.UniformRRect(circle, radius).Op(c.Ops))
+	paintShape(c, circle.Size(), root.Background.NRGBA(), color.NRGBA{}, radius, 0)
 
 	if p.Photo != nil {
 		p.Photo.ensure(c, p.Source)
@@ -237,9 +225,10 @@ func (p SkeletonProps) Layout(c ayra.Context) ayra.Dimensions {
 	block := image.Rectangle{Max: image.Pt(width, height)}
 	// The theme's corner is a control's, and a line of text is not as tall as a
 	// control is round: a block twelve points high with an eight point corner
-	// drew its ends as a notch, the two arcs crossing before they met.
-	radius = fitRadius(radius, block.Size())
-	paint.FillShape(c.Ops, style.Background.NRGBA(), clip.UniformRRect(block, radius).Op(c.Ops))
+	// drew its ends as a notch, the two arcs crossing before they met. The
+	// shape caps the corner at half of its shorter side, so the theme's radius can
+	// be asked for as it is.
+	paintShape(c, block.Size(), style.Background.NRGBA(), color.NRGBA{}, radius, 0)
 	return ayra.Dimensions{Size: block.Max}
 }
 
@@ -317,7 +306,7 @@ func (p StatusProps) Layout(c ayra.Context) ayra.Dimensions {
 					radius = c.Dp(unit.Dp(dotStyle.Radius.Points()))
 				}
 				dot := image.Rectangle{Max: image.Pt(side, side)}
-				paint.FillShape(gtx.Ops, dotStyle.Background.NRGBA(), clip.UniformRRect(dot, radius).Op(gtx.Ops))
+				paintShape(c.With(gtx), dot.Size(), dotStyle.Background.NRGBA(), color.NRGBA{}, radius, 0)
 				return layout.Dimensions{Size: dot.Max}
 			}),
 			layout.Rigid(layout.Spacer{Width: 6}.Layout),
