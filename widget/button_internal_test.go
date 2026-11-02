@@ -58,15 +58,17 @@ func TestTheVariantsAreDistinguishable(t *testing.T) {
 }
 
 // TestADisabledLookIsDerivedRatherThanNamed fixes the decision: unavailable is
-// half the alpha of whatever the variant already is, not a grey the palette
-// would have to name six times -- once per variant, each a chance to be wrong.
+// the alpha of whatever the variant already is brought towards the ground, not a
+// grey the palette would have to name six times -- once per variant, each a chance
+// to be wrong. The amount is the one that reads as half: see
+// [TestFadingMeetsTheBrowsersHalf].
 func TestADisabledLookIsDerivedRatherThanNamed(t *testing.T) {
 	opaque := color.NRGBA{R: 20, G: 30, B: 40, A: 255}
 
 	got := fade(opaque)
 
-	if got.A != 127 {
-		t.Errorf("fade gave alpha %d, want half of 255", got.A)
+	if got.A == 255 || got.A == 0 {
+		t.Errorf("fade gave alpha %d, want it neither untouched nor gone", got.A)
 	}
 	if got.R != opaque.R || got.G != opaque.G || got.B != opaque.B {
 		t.Errorf("fade changed the hue: %+v became %+v", opaque, got)

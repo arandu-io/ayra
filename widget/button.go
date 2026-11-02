@@ -88,21 +88,26 @@ func (p ButtonProps) Layout(c ayra.Context, state *Button) ayra.Dimensions {
 		// Half opacity rather than a grey of its own: a grey is a colour the
 		// palette would have to name for every variant, and six greys that
 		// mean "not now" is six chances for one of them to be wrong.
-		fill = fade(fill)
-		ink = fade(ink)
-		border = fade(border)
 		c.Context = c.Context.Disabled()
+
+		if fill.A > 0 {
+			// A button with a fill is faded as one picture. Faded mark by mark, its
+			// label -- the light one on a dark fill, or the dark one on a light fill
+			// -- was drawn at half strength over a fill at half strength, which
+			// brought the two to within a shade of each other: the one control whose
+			// label has to be read to be understood as unavailable was the one that
+			// could not be.
+			defer paint.PushOpacity(c.Ops, disabledAlpha(c.Theme)).Pop()
+		} else {
+			// Nothing underneath the label to run into, so the marks are faded one by
+			// one and no layer is paid for: a calendar greys out a week of days.
+			ink = fade(ink)
+			border = fade(border)
+		}
 	}
 
 	if !p.Disabled && (state.Pressed() || state.Hovered()) {
-		switch {
-		case state.Pressed() && style.PressedBackground.IsSet():
-			fill = style.PressedBackground.NRGBA()
-		case !state.Pressed() && style.HoverBackground.IsSet():
-			fill = style.HoverBackground.NRGBA()
-		default:
-			fill = press(fill, state.Pressed())
-		}
+		fill = feedback(style, fill, ink, state.Pressed())
 	}
 	style.Background, style.Foreground, style.Border = theme.Colour(fill), theme.Colour(ink), theme.Colour(border)
 
@@ -120,15 +125,21 @@ func (p ButtonProps) Layout(c ayra.Context, state *Button) ayra.Dimensions {
 		return p.surface(inner, style, func(inner ayra.Context) ayra.Dimensions {
 			return insetOf(style.Padding).Layout(inner.Context, func(gtx layout.Context) layout.Dimensions {
 				content := c.With(gtx)
+				// The inset narrows the most the content may take but not the least,
+				// so the height a button was told to be is still the whole of it
+				// here, padding included. The content is given what is left of it.
+				content.Constraints.Min.Y = max(content.Constraints.Min.Y-c.Dp(unit.Dp(style.Padding.Top))-c.Dp(unit.Dp(style.Padding.Bottom)), 0)
 				shown := p.Label
 				if p.IconOnly && !p.Icon.IsZero() {
 					shown = ""
 				}
-				dims := buttonContent(content, shown, p.Icon, p.Trailing, style)
-				if p.Variant == Link && p.Custom == "" && p.Icon.IsZero() {
-					underline(content, dims, p.Label, style)
-				}
-				return dims
+				return centredVertically(content, func(content ayra.Context) ayra.Dimensions {
+					dims := buttonContent(content, shown, p.Icon, p.Trailing, style)
+					if p.Variant == Link && p.Custom == "" && p.Icon.IsZero() {
+						underline(content, dims, p.Label, style)
+					}
+					return dims
+				})
 			})
 		})
 	})
@@ -215,10 +226,17 @@ func (p ButtonProps) surface(c ayra.Context, style theme.Style, content ayra.Wid
 	dims := content(c)
 	drawn := measure.Stop()
 
+	// Where the content sits inside the surface, which is the origin unless the
+	// surface grew round it.
+	at := image.Point{}
 	if p.Size == Icon {
 		// Taken from the taller side, because a mark has to fit and a square
 		// that shrank to the narrower one would clip it.
 		side := max(dims.Size.X, dims.Size.Y)
+		// The content is centred in the square it was grown into. Left at the
+		// origin, a label wider than it is tall sat against the top edge of its
+		// own button, with the whole of the slack under it.
+		at = image.Pt((side-dims.Size.X)/2, (side-dims.Size.Y)/2)
 		dims.Size = image.Pt(side, side)
 	}
 
@@ -245,7 +263,9 @@ func (p ButtonProps) surface(c ayra.Context, style theme.Style, content ayra.Wid
 		paint.FillShape(c.Ops, border, stroke.Op())
 	}
 
+	centred := op.Offset(at).Push(c.Ops)
 	drawn.Add(c.Ops)
+	centred.Pop()
 	close()
 	return dims
 }
@@ -358,11 +378,114 @@ func underline(c ayra.Context, dims ayra.Dimensions, content string, style theme
 	paint.FillShape(c.Ops, style.Foreground.NRGBA(), clip.Rect(rule).Op())
 }
 
-// fade halves the alpha, which is how a control says "not now" without the
-// palette naming a colour for it.
+// centredVertically draws content in the middle of the height the button was
+// given when that is more than the content needs.
+//
+// A button is given more height than its content when something beside it is
+// taller -- the second half of a split button, a segment in a row of taller
+// ones -- and a layout that was handed the extra room put the label at the top
+// of it, with the whole of the slack underneath. Nothing about that looked like
+// a layout fault: it looked like a button whose text was set too high.
+func centredVertically(c ayra.Context, content ayra.Widget) ayra.Dimensions {
+	room := c.Constraints.Min.Y
+	if room <= 0 {
+		return content(c)
+	}
+
+	// The content is asked for the height it needs and not the height it was
+	// given: text fills a minimum it is handed, and a label that was told to be
+	// tall drew itself at the top of that and reported the whole of it as its own.
+	natural := c
+	natural.Constraints.Min.Y = 0
+
+	measure := op.Record(c.Ops)
+	dims := content(natural)
+	drawn := measure.Stop()
+
+	shift := max((room-dims.Size.Y)/2, 0)
+	offset := op.Offset(image.Pt(0, shift)).Push(c.Ops)
+	drawn.Add(c.Ops)
+	offset.Pop()
+
+	dims.Size.Y = max(dims.Size.Y, room)
+	if dims.Baseline > 0 {
+		dims.Baseline += shift
+	}
+	return dims
+}
+
+// feedback is the fill a button draws while the pointer is over it or on it.
+//
+// What the style says for the state wins, and a fill with something to darken is
+// darkened. A fill with nothing to darken -- the outline and the ghost, which
+// are drawn on whatever is behind them -- gets a wash of its own ink: the wash is
+// the one mark that says the pointer landed, and a black one is invisible on the
+// dark scheme, where the ground is black already.
+func feedback(style theme.Style, fill, ink color.NRGBA, held bool) color.NRGBA {
+	switch {
+	case held && style.PressedBackground.IsSet():
+		return style.PressedBackground.NRGBA()
+	case !held && style.HoverBackground.IsSet():
+		return style.HoverBackground.NRGBA()
+	case fill.A == 0:
+		return inkWash(ink, held)
+	}
+	return press(fill, held)
+}
+
+// inkWash is a control's own ink at a strength a fill can carry, in two steps
+// for the same reason [press] has two: hover and press have to be told apart by
+// eye.
+func inkWash(ink color.NRGBA, held bool) color.NRGBA {
+	ink.A = 12
+	if held {
+		ink.A = 28
+	}
+	return ink
+}
+
+// fade is a colour at half its opacity, which is how a control says "not now"
+// without the palette naming a colour for it.
+//
+// Half as the eye reads it and not as the arithmetic does. The engine mixes in
+// linear light, where an alpha of one half over white is a grey much lighter than
+// the middle of the scale -- ink faded that way landed at about 188 of 255, under
+// two to one against the page and lighter than a placeholder, so every disabled
+// control was the faintest thing on its screen. The browser mixes in the encoded
+// values, and half of black there is 128. A colour is faded by the alpha that
+// reaches the same grey over the ground it is read on, taken to be the opposite
+// end of the scale from the colour: dark ink over a light ground, light ink over
+// a dark one. A colour that is already translucent -- a border -- is a hairline
+// either way, and is halved.
 func fade(c color.NRGBA) color.NRGBA {
-	c.A /= 2
+	if c.A < 128 {
+		c.A /= 2
+		return c
+	}
+	c.A = uint8(float32(c.A) * halfAlpha(lightness(c)))
 	return c
+}
+
+// halfAlpha is the alpha that makes a colour of this lightness, mixed in linear
+// light over the opposite end of the scale, come out as the browser's half of it:
+// about four fifths for black on white and about a fifth for white on black.
+func halfAlpha(level float32) float32 {
+	const black, white = 0.786, 0.216
+	return black + (white-black)*level
+}
+
+// lightness is how far up the scale a colour is, from 0 for black to 1 for white.
+func lightness(c color.NRGBA) float32 {
+	return (0.2126*float32(c.R) + 0.7152*float32(c.G) + 0.0722*float32(c.B)) / 255
+}
+
+// disabledAlpha is the opacity a whole control is drawn at when it is off, on this
+// theme's ground: the alpha [fade] uses for the ground's opposite.
+func disabledAlpha(t theme.Theme) float32 {
+	if lightness(t.Colours.Background) > 0.5 {
+		return halfAlpha(0)
+	}
+	return halfAlpha(1)
 }
 
 // press darkens a fill while the pointer is over it or on it.
@@ -376,8 +499,10 @@ func press(c color.NRGBA, held bool) color.NRGBA {
 		shade = 28
 	}
 	if c.A == 0 {
-		// Nothing to darken: an outline or a ghost gets a wash instead, taken
-		// from the ink it will draw with rather than from a colour of its own.
+		// Nothing to darken: an outline or a ghost gets a wash instead. It is
+		// black here because this function has no ink to take it from, and a black
+		// wash is invisible on the dark scheme: a button drawn from the palette
+		// asks [inkWash], which is the ink it draws with.
 		return color.NRGBA{A: shade}
 	}
 	return color.NRGBA{R: darken(c.R, shade), G: darken(c.G, shade), B: darken(c.B, shade), A: c.A}
