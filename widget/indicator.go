@@ -92,6 +92,7 @@ func (p ProgressProps) Layout(c ayra.Context) ayra.Dimensions {
 	if fill.Radius.IsSet() {
 		barRadius = c.Dp(unit.Dp(fill.Radius.Points()))
 	}
+	trackRadius = fitRadius(trackRadius, track.Size())
 	paint.FillShape(c.Ops, root.Background.NRGBA(), clip.UniformRRect(track, trackRadius).Op(c.Ops))
 
 	if !p.Indeterminate {
@@ -99,11 +100,21 @@ func (p ProgressProps) Layout(c ayra.Context) ayra.Dimensions {
 		filled := int(float32(width) * fraction)
 		if filled > 0 {
 			bar := image.Rect(0, 0, max(filled, height), height)
+			barRadius = fitRadius(barRadius, bar.Size())
 			paint.FillShape(c.Ops, fill.Background.NRGBA(), clip.UniformRRect(bar, barRadius).Op(c.Ops))
 		}
 	}
 
 	return ayra.Dimensions{Size: track.Max}
+}
+
+// fitRadius is a corner no larger than half of the shorter side of the shape it
+// rounds, which is the most a rounded rectangle can have. Past that the two
+// arcs on one edge cross before they meet, and what is drawn is a notch where a
+// curve was asked for -- which is what CSS's "rounded as far as it goes" is, and
+// what a product writes as a radius of 999 when it wants a pill.
+func fitRadius(radius int, size image.Point) int {
+	return max(min(radius, min(size.X, size.Y)/2), 0)
 }
 
 // AvatarProps is the mark that stands for a person.
@@ -149,7 +160,7 @@ func (p AvatarProps) Layout(c ayra.Context) ayra.Dimensions {
 	circle := image.Rectangle{Max: image.Pt(side, side)}
 	radius := side / 2
 	if root.Radius.IsSet() {
-		radius = c.Dp(unit.Dp(root.Radius.Points()))
+		radius = fitRadius(c.Dp(unit.Dp(root.Radius.Points())), circle.Size())
 	}
 	paint.FillShape(c.Ops, root.Background.NRGBA(), clip.UniformRRect(circle, radius).Op(c.Ops))
 
@@ -218,6 +229,10 @@ func (p SkeletonProps) Layout(c ayra.Context) ayra.Dimensions {
 	}
 
 	block := image.Rectangle{Max: image.Pt(width, height)}
+	// The theme's corner is a control's, and a line of text is not as tall as a
+	// control is round: a block twelve points high with an eight point corner
+	// drew its ends as a notch, the two arcs crossing before they met.
+	radius = fitRadius(radius, block.Size())
 	paint.FillShape(c.Ops, style.Background.NRGBA(), clip.UniformRRect(block, radius).Op(c.Ops))
 	return ayra.Dimensions{Size: block.Max}
 }
