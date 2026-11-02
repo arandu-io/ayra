@@ -9,10 +9,8 @@ import (
 	"strings"
 
 	"github.com/arandu-io/ayra"
-	"github.com/arandu-io/ayra/engine/f32"
 	"github.com/arandu-io/ayra/engine/layout"
-	"github.com/arandu-io/ayra/engine/op/clip"
-	"github.com/arandu-io/ayra/engine/op/paint"
+	"github.com/arandu-io/ayra/icons"
 	"github.com/arandu-io/ayra/widget"
 )
 
@@ -24,6 +22,9 @@ func dataTableEntry() Entry {
 		Summary: "A listing that asks a server for its rows: search, order, filters, pages or an endless list, and cards under 600 points.",
 		Build: func() ayra.Widget {
 			var phone, window widget.DataTable
+			// The table is drawn at the width its columns and its actions need, and a
+			// room narrower than that slides it sideways instead of cutting it.
+			sideways := layout.List{Axis: layout.Horizontal}
 			props := func(infinite bool) widget.DataTableProps {
 				return widget.DataTableProps{
 					Source:     plates{},
@@ -42,8 +43,8 @@ func dataTableEntry() Entry {
 						{Key: "from", EndKey: "to", Title: "Period", Kind: widget.FacetPeriod, Placeholder: "Choose a period"},
 					},
 					Actions: []widget.RowAction{
-						{Key: "open", Label: "Open", Icon: rowGlyph},
-						{Key: "delete", Label: "Delete", Icon: rowGlyph, Destructive: true},
+						{Key: "edit", Label: "Edit", Icon: rowIcon(icons.Pencil())},
+						{Key: "delete", Label: "Delete", Icon: rowIcon(icons.Trash()), Destructive: true},
 					},
 					PageSizes: []int{5, 10},
 				}
@@ -61,10 +62,12 @@ func dataTableEntry() Entry {
 					}),
 					layout.Rigid(layout.Spacer{Height: 24}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						inner := c.With(gtx)
-						room := min(c.Dp(860), gtx.Constraints.Max.X)
-						inner.Constraints.Min.X, inner.Constraints.Max.X = room, room
-						return table.Layout(inner, &window)
+						return sideways.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+							inner := c.With(gtx)
+							width := c.Dp(860)
+							inner.Constraints.Min.X, inner.Constraints.Max.X = width, width
+							return table.Layout(inner, &window)
+						})
 					}),
 				)
 			}
@@ -72,16 +75,13 @@ func dataTableEntry() Entry {
 	}
 }
 
-// rowGlyph is the icon of a row action. The library's icons are a separate
-// piece; the catalogue draws a stroke so the action has something to press.
-func rowGlyph(c ayra.Context) ayra.Dimensions {
-	side := c.Dp(18)
-	var path clip.Path
-	path.Begin(c.Ops)
-	path.MoveTo(f32.Pt(float32(side)*0.15, float32(side)*0.85))
-	path.LineTo(f32.Pt(float32(side)*0.85, float32(side)*0.15))
-	paint.FillShape(c.Ops, c.Theme.Colours.Foreground, clip.Stroke{Path: path.End(), Width: float32(c.Dp(2))}.Op())
-	return ayra.Dimensions{Size: image.Pt(side, side)}
+// rowIcon is the glyph of a row action: an icon of the library, the same one the
+// web half names, drawn in the ink the row gives its actions -- the foreground,
+// or the colour of a consequence for a destructive one.
+func rowIcon(icon icons.Icon) ayra.Widget {
+	return func(c ayra.Context) ayra.Dimensions {
+		return widget.IconProps{Icon: icon, Size: 18}.Layout(c)
+	}
 }
 
 // plates is the source the catalogue's table asks: a list in memory that answers

@@ -163,7 +163,7 @@ func comboboxEntry() Entry {
 					return found, nil
 				}),
 			}
-			return sized(320, func(c ayra.Context) ayra.Dimensions { return props.Layout(c, &state) })
+			return tight(sized(320, func(c ayra.Context) ayra.Dimensions { return props.Layout(c, &state) }))
 		},
 	}
 }
@@ -542,7 +542,7 @@ func formDialogEntry() Entry {
 			var state widget.FormDialog
 			var open widget.Button
 			errs := map[string]string{}
-			return func(c ayra.Context) ayra.Dimensions {
+			return tight(func(c ayra.Context) ayra.Dimensions {
 				if values, ok := state.Submitted(); ok {
 					errs = map[string]string{}
 					if len(values["plate"]) != 7 {
@@ -564,7 +564,7 @@ func formDialogEntry() Entry {
 					},
 				}.Layout(c, &state)
 				return d
-			}
+			})
 		},
 	}
 }
