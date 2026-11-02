@@ -744,7 +744,6 @@ func (p DataTableProps) headings(c ayra.Context, state *DataTable, result Result
 					return drawText(inner.With(gtx), column.Title, unit.Sp(t.Type.Small), t.Colours.MutedForeground, 1, column.Align.alignment(), semibold())
 				})
 			}
-			inner.Constraints.Min = image.Point{}
 			// The arrow Kyse puts after a sortable heading: both ways while the
 			// column is not the one in order, then the way it is.
 			arrow := innerIcon("data-table", "ArrowsDownUp")
@@ -754,7 +753,29 @@ func (p DataTableProps) headings(c ayra.Context, state *DataTable, result Result
 					arrow = innerIcon("data-table", "ArrowDown")
 				}
 			}
-			return ButtonProps{Label: column.Title, Icon: arrow, Trailing: true, Variant: Ghost, Size: ExtraSmall}.Layout(inner.With(gtx), &state.headers[index])
+			// The heading sits where the column's cells sit and is as wide as
+			// its label, not as wide as the column. It was given the column's
+			// whole share as a minimum width, which a button fills, so a
+			// heading was centred over a column whose cells began at its left
+			// edge -- "Plate" over the middle of the plates -- and a press
+			// anywhere in the column sorted it. The inset is the cells' own, so
+			// the first letter of the heading is over the first letter of
+			// every row.
+			where := layout.W
+			switch column.Align {
+			case Middle:
+				where = layout.Center
+			case End:
+				where = layout.E
+			}
+			return where.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				inner := c.With(gtx)
+				inner.Constraints.Min = image.Point{}
+				return ButtonProps{
+					ComponentProps: ComponentProps{Style: theme.Style{Padding: theme.InsetXY(4, 4)}},
+					Label:          column.Title, Icon: arrow, Trailing: true, Variant: Ghost, Size: ExtraSmall,
+				}.Layout(inner, &state.headers[index])
+			})
 		}))
 	}
 	if len(p.Actions) > 0 {
