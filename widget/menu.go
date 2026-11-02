@@ -148,8 +148,10 @@ func (p MenuProps) list(c ayra.Context, state *Menu, trigger ayra.Dimensions) {
 	inner := c
 	if p.Width != 0 {
 		inner.Constraints.Max.X = c.Dp(p.Width)
+	} else {
+		inner.Constraints.Max.X = min(p.fits(c, trigger.Size.X), c.Constraints.Max.X)
 	}
-	inner.Constraints.Min.X = min(c.Dp(unit.Dp(180)), inner.Constraints.Max.X)
+	inner.Constraints.Min.X = min(c.Dp(unit.Dp(menuFloor)), inner.Constraints.Max.X)
 
 	panel := op.Record(c.Ops)
 	size := surface(inner, inner.Theme.Colours.Popover, inner.Theme.Colours.Border, controlRadius(inner), func(c ayra.Context) ayra.Dimensions {
@@ -169,6 +171,40 @@ func (p MenuProps) list(c ayra.Context, state *Menu, trigger ayra.Dimensions) {
 	drawn.Add(c.Ops)
 	clipped.Pop()
 	offset.Pop()
+}
+
+// menuFloor is the narrowest a list is drawn, in points: the width a one-word
+// action is legible at.
+const menuFloor = 180
+
+// fits answers how wide a list with no width of its own should be: as wide as its
+// longest entry needs, and never narrower than the control that opened it.
+//
+// The rows are flexible, so each takes whatever it is offered, and a list offered
+// the room of the window was a list as wide as the window -- a strip across the
+// screen from a button a hand wide. Measured, it is the width of the words.
+func (p MenuProps) fits(c ayra.Context, trigger int) int {
+	room := c
+	room.Constraints.Min = image.Point{}
+
+	widest := 0
+	for _, entry := range p.Entries {
+		if entry == "" {
+			continue
+		}
+		measure := op.Record(c.Ops)
+		dims := drawText(room, entry, unit.Sp(c.Theme.Type.Body), c.Theme.Colours.Foreground, 1, text.Start, plain())
+		measure.Stop()
+		widest = max(widest, dims.Size.X)
+	}
+
+	// What surrounds a row's text: the row's own inset on both sides, the room
+	// kept for a tick when the entry can be on, the list's inset, and its border.
+	around := c.Dp(unit.Dp(2*12+2*4)) + 2*hairline(c)
+	if p.ticked != nil {
+		around += c.Dp(unit.Dp(innerSide + 8))
+	}
+	return max(widest+around, trigger, c.Dp(unit.Dp(menuFloor)))
 }
 
 // PopoverProps is a panel that appears beside the control that opened it.

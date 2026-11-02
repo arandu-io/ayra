@@ -6,6 +6,7 @@ import (
 
 	"github.com/arandu-io/ayra"
 	"github.com/arandu-io/ayra/engine/layout"
+	"github.com/arandu-io/ayra/engine/op/paint"
 	"github.com/arandu-io/ayra/engine/text"
 	"github.com/arandu-io/ayra/engine/unit"
 )
@@ -184,6 +185,16 @@ func (p TreeProps) Layout(c ayra.Context, state *Tree) ayra.Dimensions {
 // layout is Layout without the root part around it.
 func (p TreeProps) layout(c ayra.Context, state *Tree) ayra.Dimensions {
 	state.ensure()
+
+	if p.Disabled {
+		// Drawn as unavailable, which is the half of Disabled a person sees: the
+		// rows stopped answering and nothing on the screen said so, so a tree
+		// that was off looked exactly like one that was waiting for a press. The
+		// whole of it is one layer rather than each mark faded alone, because the
+		// rows are many marks that overlap -- a marker over a row's own fill --
+		// and faded one by one the overlaps come out darker than the rest.
+		defer paint.PushOpacity(c.Ops, disabledAlpha(c.Theme)).Pop()
+	}
 
 	rows := make([]layout.FlexChild, 0, len(p.Roots)*2)
 	rows = p.branch(c, state, p.Roots, nil, rows)

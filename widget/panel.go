@@ -174,16 +174,38 @@ func (p SplitProps) Layout(c ayra.Context, state *Split) ayra.Dimensions {
 func (p SplitProps) layout(c ayra.Context, state *Split) ayra.Dimensions {
 	c.Constraints.Min = image.Point{}
 
+	mainProps := ButtonProps{Label: p.Label, Variant: p.Variant, Size: p.Size, Disabled: p.Disabled}
+	moreProps := ButtonProps{
+		Label: orDefault(p.MenuLabel, "More options"), Icon: innerIcon("split-button", "CaretDown"), IconOnly: true,
+		Variant: p.Variant, Size: p.Size, Disabled: p.Disabled,
+	}
+
+	// The two halves are one object, so they are one height: each is laid out
+	// once to learn its own, and the shorter is laid out again to the taller. The
+	// caret is a glyph and the main half is a line of text, and a glyph is
+	// shorter -- left alone it drew a half a few points short of the other, and
+	// the pair stood on a step.
 	measure := op.Record(c.Ops)
-	main := ButtonProps{Label: p.Label, Variant: p.Variant, Size: p.Size, Disabled: p.Disabled}.Layout(c, &state.main)
+	main := mainProps.Layout(c, &state.main)
 	mainDrawn := measure.Stop()
 
 	measure = op.Record(c.Ops)
-	more := ButtonProps{
-		Label: orDefault(p.MenuLabel, "More options"), Icon: innerIcon("split-button", "CaretDown"), IconOnly: true,
-		Variant: p.Variant, Size: p.Size, Disabled: p.Disabled,
-	}.Layout(c, &state.more)
+	more := moreProps.Layout(c, &state.more)
 	moreDrawn := measure.Stop()
+
+	if height := max(main.Size.Y, more.Size.Y); main.Size.Y != height || more.Size.Y != height {
+		tall := c
+		tall.Constraints.Min.Y = height
+		if main.Size.Y != height {
+			measure = op.Record(c.Ops)
+			main = mainProps.Layout(tall, &state.main)
+			mainDrawn = measure.Stop()
+		} else {
+			measure = op.Record(c.Ops)
+			more = moreProps.Layout(tall, &state.more)
+			moreDrawn = measure.Stop()
+		}
+	}
 
 	thickness := hairline(c)
 	total := image.Pt(main.Size.X+thickness+more.Size.X, max(main.Size.Y, more.Size.Y))
