@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"strings"
 	"sync"
 	"testing"
@@ -234,5 +235,45 @@ func TestASelectionHoldsKeysAndSurvivesTheQuery(t *testing.T) {
 	state.ClearSelection()
 	if len(state.Selected()) != 0 {
 		t.Error("ClearSelection left rows ticked")
+	}
+}
+
+// TestASortableHeadingIsOnlyAsWideAsItsLabel taps the heading of a wide column
+// at the far end of it, where there is no label. The heading used to be given
+// the column's whole width and fill it, so it was centred over cells that begin
+// at the left edge and a press anywhere in the column sorted it.
+func TestASortableHeadingIsOnlyAsWideAsItsLabel(t *testing.T) {
+	props := tableProps(&plates{})
+	props.Searchable, props.Selectable, props.Facets = false, false, nil
+
+	for _, test := range []struct {
+		name  string
+		x     int
+		sorts bool
+	}{
+		{"on the label", 24, true},
+		{"far from the label", 300, false},
+	} {
+		p := newPanel()
+		// Wide enough to be a table: under 600 points a listing is cards.
+		p.size = image.Pt(900, 400)
+		var state widget.DataTable
+		screen := func(c ayra.Context) ayra.Dimensions { return props.Layout(c, &state) }
+
+		deadline := time.Now().Add(3 * time.Second)
+		for p.draw(screen); state.Loading(); p.draw(screen) {
+			if time.Now().After(deadline) {
+				t.Fatal("the source never answered")
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+		p.draw(screen)
+
+		tap(p, screen, test.x, 14)
+		p.draw(screen)
+
+		if got := state.Query().Sort.Key == "plate"; got != test.sorts {
+			t.Errorf("%s: a tap at x=%d sorted=%v, want %v", test.name, test.x, got, test.sorts)
+		}
 	}
 }

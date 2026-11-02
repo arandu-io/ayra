@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image"
 	"testing"
 	"time"
 
@@ -245,5 +246,84 @@ func TestACalendarWithNoDayDrawsNothing(t *testing.T) {
 		if drawn := props.Layout(c, &state); drawn.Size.Y <= 0 {
 			t.Errorf("with %s the calendar drew nothing", name)
 		}
+	}
+}
+
+// TestADayIsASquareThatIsNotTallerThanItsSide keeps the cell at the side it
+// claims. The grid asked each button for a minimum height of 36 points, and a
+// button adds its own inset to the room it is asked for, so every cell came out
+// 48 points tall: a tall pill with the number stuck to its top edge.
+func TestADayIsASquareThatIsNotTallerThanItsSide(t *testing.T) {
+	september := time.Date(2026, time.September, 1, 0, 0, 0, 0, time.UTC)
+	props := CalendarProps{Today: pickerDay}
+	var state Calendar
+
+	for _, width := range []int{36, 40, 120} {
+		c, _ := field(t, theme.Light, 400)
+		c.Constraints.Min = image.Pt(width, 0)
+		c.Constraints.Max = image.Pt(width, 1000)
+
+		day := props.day(c, &state, september.AddDate(0, 0, 9), 9)
+		if want := image.Pt(width, 36); day.Size != want {
+			t.Errorf("a day in a cell %d wide took %v, want %v", width, day.Size, want)
+		}
+
+		blank := props.day(c, &state, time.Time{}, 0)
+		if blank.Size != day.Size {
+			t.Errorf("a blank took %v and a day took %v: the grid would not keep its rows level", blank.Size, day.Size)
+		}
+	}
+}
+
+// TestTheInsetOfADayLeavesItsLabelInTheMiddle is what keeps the number centred
+// without the button having to centre anything: the button, laid out at its own
+// natural height with this inset, is the side tall.
+func TestTheInsetOfADayLeavesItsLabelInTheMiddle(t *testing.T) {
+	c, _ := field(t, theme.Light, 400)
+	const side = 36
+
+	var state Button
+	dims := ButtonProps{
+		ComponentProps: ComponentProps{Style: theme.Style{Padding: dayInset(c, side)}},
+		Label:          "30",
+		Size:           Small,
+	}.Layout(c, &state)
+
+	if dims.Size.Y != side {
+		t.Errorf("a day button with the day's inset is %d tall, want %d: the label is not centred in the cell", dims.Size.Y, side)
+	}
+}
+
+// TestAPeriodIsOneBandAcrossTheCells keeps a period from being drawn as a row
+// of separate tiles with a notch between each: the band covers the whole cell
+// of a day inside the period and only the half toward the period for the day it
+// starts or ends on.
+func TestAPeriodIsOneBandAcrossTheCells(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, time.November, d, 0, 0, 0, 0, time.UTC) }
+	props := CalendarProps{Range: [2]time.Time{day(4), day(10)}}
+
+	for _, test := range []struct {
+		name        string
+		day         time.Time
+		left, right int
+	}{
+		{"before", day(3), 0, 0},
+		{"first", day(4), 20, 40},
+		{"inside", day(7), 0, 40},
+		{"last", day(10), 0, 20},
+		{"after", day(11), 0, 0},
+	} {
+		if left, right := props.band(test.day, 40); left != test.left || right != test.right {
+			t.Errorf("%s: the band is %d to %d, want %d to %d", test.name, left, right, test.left, test.right)
+		}
+	}
+
+	oneDay := CalendarProps{Range: [2]time.Time{day(4), day(4)}}
+	if left, right := oneDay.band(day(4), 40); right > left {
+		t.Errorf("a period of one day is a band %d to %d, want none", left, right)
+	}
+	open := CalendarProps{Range: [2]time.Time{day(4), {}}}
+	if left, right := open.band(day(4), 40); right > left {
+		t.Errorf("a period with one end is a band %d to %d, want none", left, right)
 	}
 }
