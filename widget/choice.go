@@ -151,7 +151,7 @@ func (p SelectProps) colours(c ayra.Context, picked bool) (ink, border, caret co
 		border = c.Theme.Colours.Destructive
 	}
 	if p.Disabled {
-		ink, border, caret = fade(ink), fade(border), fade(caret)
+		ink, border, caret = unavailable(c.Theme, ink), unavailable(c.Theme, border), unavailable(c.Theme, caret)
 	}
 	return ink, border, caret
 }
@@ -294,7 +294,7 @@ func (p NumberProps) layout(c ayra.Context, state *Stepper) ayra.Dimensions {
 			return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				ink := c.Theme.Colours.Foreground
 				if p.Disabled {
-					ink = fade(ink)
+					ink = unavailable(c.Theme, ink)
 				}
 				return drawText(inner.With(gtx), strconv.Itoa(state.value), unit.Sp(c.Theme.Type.Body), ink, 1, text.Middle, mono())
 			})

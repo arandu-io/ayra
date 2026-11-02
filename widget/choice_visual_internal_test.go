@@ -35,9 +35,11 @@ func TestADisabledSelectFadesEverything(t *testing.T) {
 
 		ink, border, caret := SelectProps{Disabled: true}.colours(c, true)
 
-		if ink.A >= liveInk.A || border.A >= liveBorder.A || caret.A >= liveCaret.A {
-			t.Errorf("%v: a disabled select is ink %d, border %d, caret %d of %d, %d, %d",
-				scheme, ink.A, border.A, caret.A, liveInk.A, liveBorder.A, liveCaret.A)
+		page := c.Theme.Colours.Background
+		if strength(page, ink) >= strength(page, liveInk) || strength(page, border) >= strength(page, liveBorder) || strength(page, caret) >= strength(page, liveCaret) {
+			t.Errorf("%v: a disabled select is ink %.2f, border %.2f, caret %.2f to 1 against the page, of %.2f, %.2f, %.2f when live",
+				scheme, strength(page, ink), strength(page, border), strength(page, caret),
+				strength(page, liveInk), strength(page, liveBorder), strength(page, liveCaret))
 		}
 	}
 }

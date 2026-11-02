@@ -7,22 +7,6 @@ import (
 	"github.com/arandu-io/ayra/theme"
 )
 
-// luminance is a rough brightness of an opaque colour, enough to tell two colours
-// apart by eye and no more.
-func luminance(c color.NRGBA) int {
-	return (299*int(c.R) + 587*int(c.G) + 114*int(c.B)) / 1000
-}
-
-// onThePage is a colour as it is seen over the page: what is under a translucent
-// one counts, because the dark scheme's input colour is white at a sixth of its
-// strength.
-func onThePage(page, c color.NRGBA) color.NRGBA {
-	mix := func(over, under uint8) uint8 {
-		return uint8((int(over)*int(c.A) + int(under)*(255-int(c.A))) / 255)
-	}
-	return color.NRGBA{R: mix(c.R, page.R), G: mix(c.G, page.G), B: mix(c.B, page.B), A: 255}
-}
-
 // TestASwitchThatIsOffHasAKnobYouCanSee fixes the picture of the off state. The
 // knob took the mark colour that a checkbox's tick has, and the tick of an
 // unticked box is nothing, so an off switch was a bare rounded rectangle with
@@ -40,7 +24,7 @@ func TestASwitchThatIsOffHasAKnobYouCanSee(t *testing.T) {
 					t.Errorf("%v on=%v disabled=%v: the knob has no colour", scheme, on, disabled)
 					continue
 				}
-				gap := luminance(onThePage(page, knob)) - luminance(onThePage(page, track))
+				gap := brightness(onThePage(page, knob)) - brightness(onThePage(page, track))
 				if gap < 0 {
 					gap = -gap
 				}
@@ -78,11 +62,11 @@ func TestAnUnavailableSwitchIsDrawnOpaque(t *testing.T) {
 func TestUnavailableIsHalfWayToThePage(t *testing.T) {
 	c, _ := field(t, theme.Light, 200)
 
-	black := unavailable(c, color.NRGBA{A: 255})
+	black := unavailable(c.Theme, color.NRGBA{A: 255})
 	if black.A != 255 || black.R < 120 || black.R > 135 {
 		t.Errorf("black on a white page came out as %v, want a mid grey", black)
 	}
-	if got := unavailable(c, color.NRGBA{}); got != (color.NRGBA{}) {
+	if got := unavailable(c.Theme, color.NRGBA{}); got != (color.NRGBA{}) {
 		t.Errorf("nothing came out as %v", got)
 	}
 }
@@ -114,7 +98,7 @@ func TestATickedBoxKeepsItsFillWhenItIsUnavailable(t *testing.T) {
 		if fill.A != 255 || tick.A != 255 {
 			t.Errorf("%v: an unavailable ticked box is %v with a tick of %v", scheme, fill, tick)
 		}
-		if luminance(fill) == luminance(tick) {
+		if brightness(fill) == brightness(tick) {
 			t.Errorf("%v: the tick of an unavailable box is the colour of the box", scheme)
 		}
 	}

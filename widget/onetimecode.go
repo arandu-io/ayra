@@ -176,8 +176,8 @@ func (p OneTimeCodeProps) square(c ayra.Context, focus bool) theme.Style {
 		style = t.Resolve("onetimecode", "focus", variant, theme.Style{Border: theme.Colour(t.Colours.Ring)}, theme.Component{Parts: p.Parts}).Or(style)
 	}
 	if p.Disabled {
-		style.Border = theme.Colour(fade(style.Border.NRGBA()))
-		style.Foreground = theme.Colour(fade(style.Foreground.NRGBA()))
+		style.Border = theme.Colour(unavailable(t, style.Border.NRGBA()))
+		style.Foreground = theme.Colour(unavailable(t, style.Foreground.NRGBA()))
 	}
 	return style
 }

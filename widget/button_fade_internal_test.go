@@ -10,29 +10,6 @@ import (
 	"github.com/arandu-io/ayra/theme"
 )
 
-// luminance is the relative luminance of a colour, which is what a contrast ratio
-// is taken from.
-func luminance(c color.NRGBA) float64 {
-	linear := func(v uint8) float64 {
-		s := float64(v) / 255
-		if s <= 0.04045 {
-			return s / 12.92
-		}
-		return math.Pow((s+0.055)/1.055, 2.4)
-	}
-	return 0.2126*linear(c.R) + 0.7152*linear(c.G) + 0.0722*linear(c.B)
-}
-
-// contrast is the ratio between two colours, from 1 for the same to 21 for black
-// on white.
-func contrast(a, b color.NRGBA) float64 {
-	hi, lo := luminance(a), luminance(b)
-	if lo > hi {
-		hi, lo = lo, hi
-	}
-	return (hi + 0.05) / (lo + 0.05)
-}
-
 // TestUnavailableMeetsTheBrowsersHalf is the disabled ink that came out too pale.
 //
 // The engine mixes in linear light, so half the alpha of black over white is a
@@ -42,20 +19,20 @@ func contrast(a, b color.NRGBA) float64 {
 func TestUnavailableMeetsTheBrowsersHalf(t *testing.T) {
 	white, black := color.NRGBA{R: 255, G: 255, B: 255, A: 255}, color.NRGBA{A: 255}
 
-	if got := unavailable(black, white); got.R < 126 || got.R > 130 || got.A != 255 {
+	if got := unavailable(pageOf(white), black); got.R < 126 || got.R > 130 || got.A != 255 {
 		t.Errorf("black over white, off, is %v, want an opaque grey of about 128", got)
 	}
-	if got := unavailable(white, black); got.R < 126 || got.R > 130 || got.A != 255 {
+	if got := unavailable(pageOf(black), white); got.R < 126 || got.R > 130 || got.A != 255 {
 		t.Errorf("white over black, off, is %v, want an opaque grey of about 128", got)
 	}
-	if got := unavailable(color.NRGBA{}, white); got != (color.NRGBA{}) {
+	if got := unavailable(pageOf(white), color.NRGBA{}); got != (color.NRGBA{}) {
 		t.Errorf("a colour that draws nothing became %v: a ghost has no fill to give one", got)
 	}
 
 	// A hairline is taken to what it already comes to over the page, and then
 	// halfway: white at a tenth over black is 26, and halfway to black from there
 	// is 13.
-	if got := unavailable(color.NRGBA{R: 255, G: 255, B: 255, A: 26}, black); got.R < 11 || got.R > 15 || got.A != 255 {
+	if got := unavailable(pageOf(black), color.NRGBA{R: 255, G: 255, B: 255, A: 26}); got.R < 11 || got.R > 15 || got.A != 255 {
 		t.Errorf("a translucent border, off, is %v, want an opaque 13 or so", got)
 	}
 }

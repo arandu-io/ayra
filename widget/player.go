@@ -223,7 +223,7 @@ func (p PlayerProps) Layout(c ayra.Context, state *Player) ayra.Dimensions {
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			ink := c.Theme.Colours.Foreground
 			if p.Disabled {
-				ink = fade(ink)
+				ink = unavailable(c.Theme, ink)
 			}
 			return drawText(c.With(gtx), p.Title, unit.Sp(c.Theme.Type.Body), ink, 1, text.Start, semibold())
 		}),
@@ -536,7 +536,7 @@ func (p PlayerProps) volume(c ayra.Context, state *Player) ayra.Dimensions {
 func (p PlayerProps) speed(c ayra.Context, state *Player, width int) ayra.Dimensions {
 	ink := c.Theme.Colours.MutedForeground
 	if p.Disabled {
-		ink = fade(ink)
+		ink = unavailable(c.Theme, ink)
 	}
 
 	label := speedLabel(p.Speed)
@@ -556,7 +556,7 @@ func (p PlayerProps) control(c ayra.Context, state *Button, shape mark) ayra.Dim
 	ink := c.Theme.Colours.Foreground
 	wash := color.NRGBA{}
 	if p.Disabled {
-		ink = fade(ink)
+		ink = unavailable(c.Theme, ink)
 	} else if state.Pressed() || state.Hovered() {
 		wash = press(wash, state.Pressed())
 	}
@@ -584,7 +584,7 @@ func (p PlayerProps) control(c ayra.Context, state *Button, shape mark) ayra.Dim
 func (p PlayerProps) clock(c ayra.Context, width int, label string) ayra.Dimensions {
 	ink := c.Theme.Colours.MutedForeground
 	if p.Disabled {
-		ink = fade(ink)
+		ink = unavailable(c.Theme, ink)
 	}
 
 	c.Constraints.Min = image.Pt(width, 0)

@@ -8,27 +8,6 @@ import (
 	"github.com/arandu-io/ayra/theme"
 )
 
-// relativeLuminance is the WCAG brightness of a colour, from 0 to 1.
-func relativeLuminance(c color.NRGBA) float64 {
-	lin := func(channel uint8) float64 {
-		v := float64(channel) / 255
-		if v <= 0.04045 {
-			return v / 12.92
-		}
-		return math.Pow((v+0.055)/1.055, 2.4)
-	}
-	return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
-}
-
-// contrast is the WCAG ratio between two colours, from 1 to 21.
-func contrast(a, b color.NRGBA) float64 {
-	la, lb := relativeLuminance(a), relativeLuminance(b)
-	if la < lb {
-		la, lb = lb, la
-	}
-	return (la + 0.05) / (lb + 0.05)
-}
-
 // TestTheAccentToneReadsOnTheGroundItIsDrawnOn is the line "meant to be found
 // first" being readable. It was the ring, a colour made for a focus outline: two
 // and a half to one against white, which made the accent line the faintest text

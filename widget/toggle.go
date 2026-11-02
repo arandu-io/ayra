@@ -179,7 +179,7 @@ func layoutToggle(c ayra.Context, state *Toggle, disabled bool, label string, ma
 				return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					ink := inner.Theme.Colours.Foreground
 					if disabled {
-						ink = fade(ink)
+						ink = unavailable(inner.Theme, ink)
 					}
 					return drawText(inner.With(gtx), label, unit.Sp(inner.Theme.Type.Body), ink, 1, 0, plain())
 				})
@@ -284,7 +284,7 @@ func switchColours(c ayra.Context, on, disabled bool) (track, knob color.NRGBA) 
 	}
 
 	if disabled {
-		return unavailable(c, track), unavailable(c, knob)
+		return unavailable(c.Theme, track), unavailable(c.Theme, knob)
 	}
 	return track, knob
 }
@@ -307,30 +307,7 @@ func toggleColours(c ayra.Context, on, disabled bool) (fill, border, ink color.N
 	}
 
 	if disabled {
-		fill, border, ink = unavailable(c, fill), unavailable(c, border), unavailable(c, ink)
+		fill, border, ink = unavailable(c.Theme, fill), unavailable(c.Theme, border), unavailable(c.Theme, ink)
 	}
 	return fill, border, ink
-}
-
-// unavailable is a colour at half strength on the page, as an opaque colour.
-//
-// Opaque on purpose. Half of the alpha is what [fade] does, and it is right for
-// something that sits on the page alone; it is wrong for a mark that sits on
-// another mark -- the knob on its track, the thumb on the filled part of a
-// slider, the tick in its box -- because the one underneath shows through the
-// one on top. Kyse's stylesheet fades the whole control as one, which is each
-// of them mixed with the page and then laid over each other, and that is what
-// this answers. A colour with nothing in it stays nothing.
-func unavailable(c ayra.Context, ink color.NRGBA) color.NRGBA {
-	if ink.A == 0 {
-		return ink
-	}
-	page := c.Theme.Colours.Background
-	mix := func(over, under uint8, alpha int) uint8 {
-		return uint8((int(over)*alpha + int(under)*(255-alpha) + 127) / 255)
-	}
-	// First as it would be seen on the page, then half of that on the page.
-	a := int(ink.A)
-	seen := color.NRGBA{R: mix(ink.R, page.R, a), G: mix(ink.G, page.G, a), B: mix(ink.B, page.B, a), A: 255}
-	return color.NRGBA{R: mix(seen.R, page.R, 128), G: mix(seen.G, page.G, 128), B: mix(seen.B, page.B, 128), A: 255}
 }

@@ -64,7 +64,7 @@ func (p SliderProps) Layout(c ayra.Context, state *Slider) ayra.Dimensions {
 func (p SliderProps) colours(c ayra.Context) (rail, ink color.NRGBA) {
 	rail, ink = c.Theme.Colours.Muted, c.Theme.Colours.Primary
 	if p.Disabled {
-		rail, ink = unavailable(c, rail), unavailable(c, ink)
+		rail, ink = unavailable(c.Theme, rail), unavailable(c.Theme, ink)
 	}
 	return rail, ink
 }

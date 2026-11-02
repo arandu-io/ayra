@@ -271,7 +271,8 @@ func (p ColourPickerProps) washed(c ayra.Context, part ayra.Widget) ayra.Dimensi
 
 // wash is what is drawn over the parts of the control, and whether anything is.
 //
-// Half the page's own colour, over everything, when the control is unavailable.
+// Half the page's own colour, over everything, when the control is unavailable --
+// half as the stylesheet mixes it, which [translucent] solves for.
 // Refusing the drag used to be the whole of it -- the plane, the spectrum, the
 // opacity bar and the swatches were painted at full strength, so a picker
 // nobody could move looked exactly like one they could, and beside a live one
@@ -288,7 +289,10 @@ func (p ColourPickerProps) wash(c ayra.Context) (color.NRGBA, bool) {
 	if !p.Disabled {
 		return color.NRGBA{}, false
 	}
-	return fade(c.Theme.Colours.Background), true
+	// Half over what is under it, solved for the painter's mix: the picker is made of
+	// marks that overlap, so each colour cannot be taken to the page one by one, and
+	// the foreground stands for the strongest thing the veil can lie over.
+	return translucent(c.Theme.Colours.Background, c.Theme.Colours.Foreground, 0.5), true
 }
 
 // readHex takes what was typed into the field, and reports whether it is a

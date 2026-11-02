@@ -401,7 +401,7 @@ func (p CarouselProps) mark(c ayra.Context, state *Carousel, page, side int) ayr
 
 	ink := p.dotInk(c.Theme, page, state.first)
 	if p.Disabled {
-		ink = fade(ink)
+		ink = unavailable(c.Theme, ink)
 		c.Context = c.Context.Disabled()
 	}
 

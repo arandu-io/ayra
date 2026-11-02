@@ -31,8 +31,9 @@ func TestADisabledDropZoneFadesItsEdge(t *testing.T) {
 	live := FileUploadProps{}.zone(c).Border.NRGBA()
 	off := FileUploadProps{Disabled: true}.zone(c).Border.NRGBA()
 
-	if off.A >= live.A {
-		t.Errorf("a disabled drop zone is outlined at %d of %d", off.A, live.A)
+	page := c.Theme.Colours.Background
+	if strength(page, off) >= strength(page, live) {
+		t.Errorf("a disabled drop zone is outlined at %.2f to 1 against the page, of %.2f when live", strength(page, off), strength(page, live))
 	}
 }
 

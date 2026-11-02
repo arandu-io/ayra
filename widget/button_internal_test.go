@@ -63,7 +63,7 @@ func TestTheVariantsAreDistinguishable(t *testing.T) {
 func TestADisabledLookIsDerivedRatherThanNamed(t *testing.T) {
 	opaque := color.NRGBA{R: 20, G: 30, B: 40, A: 255}
 
-	got := fade(opaque)
+	got := Fade(opaque)
 
 	if got.A != 127 {
 		t.Errorf("fade gave alpha %d, want half of 255", got.A)

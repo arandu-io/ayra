@@ -43,3 +43,27 @@ func TestTheHexFieldOfADisabledPickerIsFadedOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestTheVeilOfADisabledPickerIsHalfAsTheStylesheetMixesIt fixes how much of the
+// page the veil over an unavailable picker carries. A straight half of the page
+// colour is, in the painter's linear mix, far more than half over the dark
+// marks of a light page: the plane and the spectrum went nearly to the page and
+// the picker was gone, not unavailable. The veil is solved for instead, so what
+// lies under it ends up where the stylesheet's opacity puts it.
+func TestTheVeilOfADisabledPickerIsHalfAsTheStylesheetMixesIt(t *testing.T) {
+	for _, scheme := range []theme.Scheme{theme.Light, theme.Dark} {
+		c, _ := field(t, scheme, 320)
+		page, strong := c.Theme.Colours.Background, c.Theme.Colours.Foreground
+
+		veil, over := (ColourPickerProps{Disabled: true}).wash(c)
+		if !over {
+			t.Fatalf("%v: a disabled picker has no veil", scheme)
+		}
+
+		got := paintedOver(veil, strong)
+		want := mixed(page.R, strong.R, 0.5)
+		if d := int(got.R) - int(want); d < -3 || d > 3 {
+			t.Errorf("%v: the strongest mark under the veil comes to %d, want %d: half way to the page as the stylesheet mixes it", scheme, got.R, want)
+		}
+	}
+}

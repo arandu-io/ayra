@@ -418,7 +418,7 @@ func (p FileUploadProps) Layout(c ayra.Context, state *FileUpload) ayra.Dimensio
 							if p.Chooser == nil {
 								ink := t.Colours.MutedForeground
 								if p.Disabled {
-									ink = fade(ink)
+									ink = unavailable(t, ink)
 								}
 								return drawText(inner, orDefault(p.Words.Empty, "Drop files here"), unit.Sp(t.Type.Body), ink, 1, text.Middle, plain())
 							}
@@ -457,7 +457,7 @@ func (p FileUploadProps) zone(c ayra.Context) theme.Style {
 	t := c.Theme
 	zone := t.Resolve("fileupload", "zone", p.VariantName("default"), theme.Style{Border: theme.Colour(t.Colours.Input)}, p.ComponentProps)
 	if p.Disabled {
-		zone.Border = theme.Colour(fade(zone.Border.NRGBA()))
+		zone.Border = theme.Colour(unavailable(t, zone.Border.NRGBA()))
 	}
 	return zone
 }

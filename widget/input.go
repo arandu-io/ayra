@@ -190,8 +190,8 @@ func (p InputProps) styles(c ayra.Context, focused bool) (box, placeholder theme
 }
 
 // dimmed is the box and the placeholder of a field that is drawn unavailable:
-// the border, the ink and the hint each at half strength, and untouched while
-// the field is live.
+// the border, the ink and the hint each at half strength over the page, and
+// untouched while the field is live.
 //
 // The hint is faded with the rest. It was left out, so a disabled field that was
 // empty drew its placeholder exactly as an enabled one does -- in the dark scheme
@@ -199,20 +199,20 @@ func (p InputProps) styles(c ayra.Context, focused bool) (box, placeholder theme
 // field the two were the same picture. It is a function because it is the whole
 // of one decision, and a decision written inline is one no test can ask about
 // without drawing the field and reading pixels.
-func (p InputProps) dimmed(box, hint theme.Style) (theme.Style, theme.Style) {
+func (p InputProps) dimmed(t theme.Theme, box, hint theme.Style) (theme.Style, theme.Style) {
 	if !p.Disabled {
 		return box, hint
 	}
-	box.Border = theme.Colour(fade(box.Border.NRGBA()))
-	box.Foreground = theme.Colour(fade(box.Foreground.NRGBA()))
-	hint.Foreground = theme.Colour(fade(hint.Foreground.NRGBA()))
+	box.Border = theme.Colour(unavailable(t, box.Border.NRGBA()))
+	box.Foreground = theme.Colour(unavailable(t, box.Foreground.NRGBA()))
+	hint.Foreground = theme.Colour(unavailable(t, hint.Foreground.NRGBA()))
 	return box, hint
 }
 
 // Layout draws the field and returns the room it took.
 func (p InputProps) Layout(c ayra.Context, state *Input) ayra.Dimensions {
 	box, hint := p.styles(c, c.Focused(&state.editor))
-	box, hint = p.dimmed(box, hint)
+	box, hint = p.dimmed(c.Theme, box, hint)
 	if p.Disabled {
 		c.Context = c.Context.Disabled()
 	}
@@ -279,7 +279,7 @@ func (p InputProps) withIcons(c ayra.Context, box theme.Style, content ayra.Widg
 	if !p.tail.IsZero() {
 		caret := c.Theme.Colours.MutedForeground
 		if p.Disabled {
-			caret = fade(caret)
+			caret = unavailable(c.Theme, caret)
 		}
 		children = append(children, layout.Rigid(layout.Spacer{Width: 8}.Layout), draw(p.tail, caret))
 	}

@@ -64,20 +64,26 @@ func TestADisabledFieldFadesItsPlaceholder(t *testing.T) {
 		props := InputProps{Placeholder: "Where are you", Disabled: true}
 		box, hint := props.styles(c, false)
 
-		dimBox, dimHint := props.dimmed(box, hint)
+		dimBox, dimHint := props.dimmed(c.Theme, box, hint)
 
-		if got, was := dimHint.Foreground.NRGBA().A, hint.Foreground.NRGBA().A; got >= was {
-			t.Errorf("%v: a disabled field's placeholder is at %d of %d, the same as a live one's", scheme, got, was)
+		page := c.Theme.Colours.Background
+		// Each is compared as it is seen over the page: a disabled colour is an opaque
+		// one halfway to the page, so its alpha says nothing about how strong it is.
+		for name, pair := range map[string][2]theme.Style{
+			"placeholder": {dimHint, hint},
+			"ink":         {dimBox, box},
+		} {
+			got, was := contrast(onThePage(page, pair[0].Foreground.NRGBA()), page), contrast(onThePage(page, pair[1].Foreground.NRGBA()), page)
+			if got >= was {
+				t.Errorf("%v: a disabled field's %s is %.2f to 1 against the page, no fainter than a live one's %.2f", scheme, name, got, was)
+			}
 		}
-		if got, was := dimBox.Foreground.NRGBA().A, box.Foreground.NRGBA().A; got >= was {
-			t.Errorf("%v: a disabled field's ink is at %d of %d", scheme, got, was)
-		}
-		if got, was := dimBox.Border.NRGBA().A, box.Border.NRGBA().A; got >= was {
-			t.Errorf("%v: a disabled field's border is at %d of %d", scheme, got, was)
+		if got, was := contrast(onThePage(page, dimBox.Border.NRGBA()), page), contrast(onThePage(page, box.Border.NRGBA()), page); got >= was {
+			t.Errorf("%v: a disabled field's border is %.2f to 1 against the page, no fainter than a live one's %.2f", scheme, got, was)
 		}
 
 		live := InputProps{Placeholder: "Where are you"}
-		liveBox, liveHint := live.dimmed(box, hint)
+		liveBox, liveHint := live.dimmed(c.Theme, box, hint)
 		if liveBox != box || liveHint != hint {
 			t.Errorf("%v: a live field was dimmed", scheme)
 		}

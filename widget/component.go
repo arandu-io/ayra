@@ -3,6 +3,7 @@ package widget
 import (
 	"image"
 	"image/color"
+	"math"
 
 	"github.com/arandu-io/ayra"
 	"github.com/arandu-io/ayra/engine/font"
@@ -111,9 +112,21 @@ func DrawText(c ayra.Context, content string, s theme.Style, o TextOptions) ayra
 	return drawPart(c, content, s, unit.Sp(c.Theme.Type.Body), o.MaxLines, o.Align, base)
 }
 
-// Fade is a colour at half its opacity, which is how a widget says "not now"
-// without the palette naming a grey for it.
-func Fade(c color.NRGBA) color.NRGBA { return fade(c) }
+// Fade is a colour with half of its alpha: the same colour, see-through.
+//
+// It is not what this package's own widgets use to say "not now". The painter
+// mixes alpha in linear light, so half of the alpha of black over a white page
+// is a grey of about 188 and not of 128 -- about 1.9 to 1 against the page, and
+// fainter than the placeholder of a field that is switched on -- and the half
+// of a colour over another mark lets the mark underneath show through. A
+// disabled widget of this package is drawn from an opaque colour mixed with the
+// page instead ([unavailable]), which needs the theme, and this function has no
+// theme to ask. Fade stays what it was, a translucent copy of a colour, for the
+// caller who wants exactly that.
+func Fade(c color.NRGBA) color.NRGBA {
+	c.A /= 2
+	return c
+}
 
 // Press is a fill as it looks while the pointer is over it or on it. A fill with
 // nothing to darken answers a wash instead.
@@ -193,4 +206,104 @@ func withRoot(c ayra.Context, name, variant string, inst ComponentProps, content
 		return content(c)
 	}
 	return Surface(c, root, content)
+}
+
+// unavailable is a colour as it reads at half opacity over the theme's page: the
+// opaque colour halfway between it and the page, mixed in the encoded values the
+// way a stylesheet's opacity does. It is the one way a widget of this package
+// says "not now", without the palette naming a grey for it.
+//
+// A colour with no alpha draws nothing and stays that way, and one that is partly
+// transparent -- a hairline, the dark scheme's input colour -- is first taken to
+// what it already comes to over the page.
+//
+// Opaque on purpose, and not half of the alpha ([Fade]). The painter mixes in
+// linear light, so half the alpha of black over white is a grey of about 188 and
+// not of 128, under two to one against the page. And half of the alpha is wrong
+// for a mark that sits on another mark -- the knob on its track, the thumb on the
+// filled part of a slider, the tick in its box -- because the one underneath
+// shows through the one on top. Kyse's stylesheet fades the whole control as one,
+// which is each colour mixed with the page and then laid over each other, and
+// that is what this answers.
+func unavailable(t theme.Theme, c color.NRGBA) color.NRGBA {
+	if c.A == 0 {
+		return c
+	}
+	page := t.Colours.Background
+	alpha := float32(c.A) / 255
+	mix := func(ink, ground uint8) uint8 {
+		over := float32(ink)*alpha + float32(ground)*(1-alpha)
+		return uint8((over+float32(ground))/2 + 0.5)
+	}
+	return color.NRGBA{R: mix(c.R, page.R), G: mix(c.G, page.G), B: mix(c.B, page.B), A: 255}
+}
+
+// disabledAlpha is the opacity a whole picture is drawn at to come out as half of
+// itself over the theme's page: [unavailable] for a layer that is too many marks
+// to colour one by one. A layer is mixed in linear light, where the half that
+// reads as half is about four fifths of black over a light page and about a fifth
+// of white over a dark one.
+func disabledAlpha(t theme.Theme) float32 {
+	page := t.Colours.Background
+	if 0.2126*float32(page.R)+0.7152*float32(page.G)+0.0722*float32(page.B) > 127 {
+		return 0.786
+	}
+	return 0.216
+}
+
+// translucent answers ink as it has to be handed to the painter to land where
+// the browser puts it when it is mixed over the ground at the given strength.
+// It is the one way a widget of this package draws a tint of a colour.
+//
+// The browser mixes the colours as they are written, so "10 percent of this
+// over that" is a tenth of one added to nine tenths of the other, channel by
+// channel. The painter does not: it converts both to linear light, mixes there
+// and converts back. Handing it a straight alpha of 10 percent therefore draws
+// a wash that is far too strong on a dark ground -- a tenth of near-white over
+// near-black comes out at a third of the way up -- and far too weak on a light
+// one, where the same tenth of near-black barely marks the white. That is why
+// the shade of every icon, the tint of a failure and the mark behind a search
+// hit were heavy in one scheme and invisible in the other.
+//
+// So the alpha is solved for instead of written: the one that, mixed the way
+// the painter mixes, lands on what the browser's mix lands on. The ground is
+// what the colour is drawn over, which for a thing on a page is the page.
+func translucent(ink, ground color.NRGBA, strength float32) color.NRGBA {
+	in := [3]float64{linearLight(ink.R), linearLight(ink.G), linearLight(ink.B)}
+	under := [3]float64{linearLight(ground.R), linearLight(ground.G), linearLight(ground.B)}
+	wanted := [3]uint8{
+		mixed(ink.R, ground.R, strength), mixed(ink.G, ground.G, strength), mixed(ink.B, ground.B, strength),
+	}
+
+	// Three channels and one alpha: the least-squares one, which is exact when
+	// the ink and the ground are greys and as close as one number gets when they
+	// are not.
+	var along, across float64
+	for i := range in {
+		span := in[i] - under[i]
+		along += (linearLight(wanted[i]) - under[i]) * span
+		across += span * span
+	}
+	alpha := float64(strength)
+	if across > 0 {
+		alpha = along / across
+	}
+	ink.A = uint8(min(max(alpha, 1.0/255), 1)*255 + 0.5)
+	return ink
+}
+
+// mixed is the browser's mix of two channels: strength of the first and the rest
+// of the second.
+func mixed(ink, ground uint8, strength float32) uint8 {
+	return uint8(float32(ink)*strength + float32(ground)*(1-strength) + 0.5)
+}
+
+// linearLight is a channel as the painter mixes it: the brightness the number
+// stands for, from 0 to 1, and not the number.
+func linearLight(channel uint8) float64 {
+	v := float64(channel) / 255
+	if v <= 0.04045 {
+		return v / 12.92
+	}
+	return math.Pow((v+0.055)/1.055, 2.4)
 }

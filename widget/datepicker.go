@@ -143,7 +143,7 @@ func (p DatePickerProps) layout(c ayra.Context, state *DatePicker) ayra.Dimensio
 func (p DatePickerProps) field(c ayra.Context, label string, ink color.NRGBA) ayra.Dimensions {
 	fill, border := c.Theme.Colours.Background, c.Theme.Colours.Border
 	if p.Disabled {
-		fill, border, ink = fade(fill), fade(border), fade(ink)
+		fill, border, ink = unavailable(c.Theme, fill), unavailable(c.Theme, border), unavailable(c.Theme, ink)
 		c.Context = c.Context.Disabled()
 	}
 

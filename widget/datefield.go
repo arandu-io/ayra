@@ -27,9 +27,9 @@ func dateField(c ayra.Context, inst ComponentProps, name, owner, label string, i
 	}, inst)
 
 	if disabled {
-		style.Background = theme.Colour(fade(style.Background.NRGBA()))
-		style.Border = theme.Colour(fade(style.Border.NRGBA()))
-		style.Foreground = theme.Colour(fade(style.Foreground.NRGBA()))
+		style.Background = theme.Colour(unavailable(c.Theme, style.Background.NRGBA()))
+		style.Border = theme.Colour(unavailable(c.Theme, style.Border.NRGBA()))
+		style.Foreground = theme.Colour(unavailable(c.Theme, style.Foreground.NRGBA()))
 		c.Context = c.Context.Disabled()
 	}
 

@@ -164,7 +164,7 @@ func (p PasswordProps) layout(c ayra.Context, state *Secret) ayra.Dimensions {
 		border = t.Colours.Ring
 	}
 	if p.Disabled {
-		border = fade(border)
+		border = unavailable(t, border)
 	}
 	bare := theme.Style{Border: theme.Transparent, Background: theme.Transparent, Radius: theme.Pt(0)}
 	box := ComponentProps{Parts: theme.Parts{"root": bare, "focus": bare, "invalid": bare}}

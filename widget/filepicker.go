@@ -454,7 +454,7 @@ func (p FilePickerProps) line(c ayra.Context, entry FileEntry) ayra.Dimensions {
 		ink = c.Theme.Colours.Foreground
 	}
 	if p.Disabled {
-		ink = fade(ink)
+		ink = unavailable(c.Theme, ink)
 	}
 
 	mark := entryMark(c, entry.Dir, side, dims.Size.Y, ink)
@@ -471,7 +471,7 @@ func (p FilePickerProps) names(c ayra.Context, entry FileEntry) ayra.Dimensions 
 	ink := c.Theme.Colours.Foreground
 	quiet := c.Theme.Colours.MutedForeground
 	if p.Disabled {
-		ink, quiet = fade(ink), fade(quiet)
+		ink, quiet = unavailable(c.Theme, ink), unavailable(c.Theme, quiet)
 	}
 
 	figure := entryFigure(entry)
