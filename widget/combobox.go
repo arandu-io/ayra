@@ -160,9 +160,9 @@ func (p ComboboxProps) Layout(c ayra.Context, state *Combobox) ayra.Dimensions {
 	for i, option := range options {
 		entries[i] = option.Label
 	}
-	empty := p.Empty
+	empty := p.words(typed != state.asked, loading)
 	if loading {
-		entries, empty = nil, orDefault(p.Searching, "Searching...")
+		entries = nil
 	}
 	if len([]rune(typed)) < min {
 		entries, empty = nil, ""
@@ -180,6 +180,20 @@ func (p ComboboxProps) Layout(c ayra.Context, state *Combobox) ayra.Dimensions {
 		state.typed, state.asked = options[chosen].Label, options[chosen].Label
 	}
 	return dims
+}
+
+// words is what the list says when it has no option to offer.
+//
+// While the search is out, or while it is waiting out the pause in the typing,
+// there is no answer yet to say "nothing found" about, so it says it is looking.
+// "Nothing found" is for the text the server has answered. It is a function
+// because it is the whole of one decision, and a decision written inline is one
+// no test can ask about without drawing the field and reading pixels.
+func (p ComboboxProps) words(waiting, loading bool) string {
+	if waiting || loading {
+		return orDefault(p.Searching, "Searching...")
+	}
+	return p.Empty
 }
 
 // search asks the server and supersedes the search in flight.

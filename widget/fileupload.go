@@ -402,7 +402,7 @@ func (p FileUploadProps) Layout(c ayra.Context, state *FileUpload) ayra.Dimensio
 	}
 
 	root := t.Resolve("fileupload", "root", p.VariantName("default"), theme.Style{}, p.ComponentProps)
-	zone := t.Resolve("fileupload", "zone", p.VariantName("default"), theme.Style{}, p.ComponentProps)
+	zone := p.zone(c)
 
 	return Surface(c, root, func(c ayra.Context) ayra.Dimensions {
 		rows := []layout.FlexChild{
@@ -416,7 +416,11 @@ func (p FileUploadProps) Layout(c ayra.Context, state *FileUpload) ayra.Dimensio
 							inner := c.With(gtx)
 							inner.Constraints.Min = layout.Constraints{}.Min
 							if p.Chooser == nil {
-								return drawText(inner, orDefault(p.Words.Empty, "Drop files here"), unit.Sp(t.Type.Body), t.Colours.MutedForeground, 1, text.Middle, plain())
+								ink := t.Colours.MutedForeground
+								if p.Disabled {
+									ink = fade(ink)
+								}
+								return drawText(inner, orDefault(p.Words.Empty, "Drop files here"), unit.Sp(t.Type.Body), ink, 1, text.Middle, plain())
 							}
 							return ButtonProps{Label: orDefault(p.Words.Choose, "Choose files"), Variant: Outline, Disabled: p.Disabled}.Layout(inner, &state.choose)
 						})
@@ -437,6 +441,25 @@ func (p FileUploadProps) Layout(c ayra.Context, state *FileUpload) ayra.Dimensio
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(c.Context, rows...)
 	})
+}
+
+// zone is the look of the area the files are chosen in or dropped on.
+//
+// An outline in the input colour, as Kyse's `.file-upload` has it. The zone was
+// resolved from the theme with nothing under it, so a product that styled no
+// "zone" part drew the area with no edge at all: "Drop files here" floated above
+// the list as a caption and the button was a bare button, and there was nothing
+// on the screen to say where a file could be dropped. A disabled field draws the
+// outline at half strength, as the stylesheet fades the whole area. It is a
+// function because it is the whole of one decision, and a decision written inline
+// is one no test can ask about without drawing the field and reading pixels.
+func (p FileUploadProps) zone(c ayra.Context) theme.Style {
+	t := c.Theme
+	zone := t.Resolve("fileupload", "zone", p.VariantName("default"), theme.Style{Border: theme.Colour(t.Colours.Input)}, p.ComponentProps)
+	if p.Disabled {
+		zone.Border = theme.Colour(fade(zone.Border.NRGBA()))
+	}
+	return zone
 }
 
 // item draws one file: its name, where it is, and what can be done to it.
