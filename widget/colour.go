@@ -198,25 +198,20 @@ func (p ColourPickerProps) layout(c ayra.Context, state *ColourPicker) ayra.Dime
 	if p.Disabled {
 		c.Context = c.Context.Disabled()
 
-		// Half opacity over everything this draws, which is what the field says
-		// it does and what every other control of this package does. Refusing
-		// the drag was the whole of it before: the plane, the spectrum, the
-		// opacity bar and the row of swatches were painted at full strength, so
-		// a picker nobody could move looked exactly like one they could -- and
-		// beside a live one, indistinguishable.
+		// Half opacity over what this draws, which is what the field says it does
+		// and what every other control of this package does. Refusing the drag
+		// was the whole of it before: the plane, the spectrum, the opacity bar
+		// and the row of swatches were painted at full strength, so a picker
+		// nobody could move looked exactly like one they could -- and beside a
+		// live one, indistinguishable.
 		//
 		// The wash goes over rather than each colour being faded in turn.
 		// Fading the colours would be a picker misreporting the colour it is
-		// on, which is worse than one that looks unavailable.
-		defer func() {
-			wash, over := p.wash(c)
-			if !over {
-				return
-			}
-			defer clip.Rect{Max: c.Constraints.Max}.Push(c.Ops).Pop()
-			paint.ColorOp{Color: wash}.Add(c.Ops)
-			paint.PaintOp{}.Add(c.Ops)
-		}()
+		// on, which is worse than one that looks unavailable. It goes over each
+		// part on its own, through [ColourPickerProps.washed], and not over the
+		// whole room the picker was offered: the hex field fades itself, as every
+		// field does, and a wash over that as well took it to a quarter of its
+		// strength -- text and outline nearly gone beside the fields of the form.
 	}
 
 	// The typing is read before anything is drawn, so that a hex completed on
@@ -235,17 +230,17 @@ func (p ColourPickerProps) layout(c ayra.Context, state *ColourPicker) ayra.Dime
 
 	children := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.plane(c.With(gtx), state)
+			return p.washed(c.With(gtx), func(c ayra.Context) ayra.Dimensions { return p.plane(c, state) })
 		}),
 		gap,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.spectrum(c.With(gtx), state)
+			return p.washed(c.With(gtx), func(c ayra.Context) ayra.Dimensions { return p.spectrum(c, state) })
 		}),
 	}
 
 	if p.Alpha {
 		children = append(children, gap, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.opacity(c.With(gtx), state)
+			return p.washed(c.With(gtx), func(c ayra.Context) ayra.Dimensions { return p.opacity(c, state) })
 		}))
 	}
 
@@ -255,14 +250,26 @@ func (p ColourPickerProps) layout(c ayra.Context, state *ColourPicker) ayra.Dime
 
 	if len(p.Swatches) > 0 {
 		children = append(children, gap, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.presets(c.With(gtx), state)
+			return p.washed(c.With(gtx), func(c ayra.Context) ayra.Dimensions { return p.presets(c, state) })
 		}))
 	}
 
 	return layout.Flex{Axis: layout.Vertical}.Layout(c.Context, children...)
 }
 
-// wash is what is drawn over the whole control, and whether anything is.
+// washed draws one part of the picker and, when the picker is unavailable, the
+// wash over exactly the room that part took.
+func (p ColourPickerProps) washed(c ayra.Context, part ayra.Widget) ayra.Dimensions {
+	dims := part(c)
+	if wash, over := p.wash(c); over {
+		defer clip.Rect{Max: dims.Size}.Push(c.Ops).Pop()
+		paint.ColorOp{Color: wash}.Add(c.Ops)
+		paint.PaintOp{}.Add(c.Ops)
+	}
+	return dims
+}
+
+// wash is what is drawn over the parts of the control, and whether anything is.
 //
 // Half the page's own colour, over everything, when the control is unavailable.
 // Refusing the drag used to be the whole of it -- the plane, the spectrum, the
@@ -499,6 +506,9 @@ func (p ColourPickerProps) digits(c ayra.Context, state *ColourPicker, valid boo
 	patch := image.Rect(dims.Size.X-inset-side, inset, dims.Size.X-inset, inset+side)
 	shape := clip.UniformRRect(patch, c.Dp(unit.Dp(3)))
 	paint.FillShape(c.Ops, state.Colour(), shape.Op(c.Ops))
+	if wash, over := p.wash(c); over {
+		paint.FillShape(c.Ops, wash, shape.Op(c.Ops))
+	}
 	paint.FillShape(c.Ops, c.Theme.Colours.Border,
 		clip.Stroke{Path: shape.Path(c.Ops), Width: float32(hairline(c))}.Op())
 
