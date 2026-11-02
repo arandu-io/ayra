@@ -233,7 +233,9 @@ func (p EditInPlaceProps) Layout(c ayra.Context, state *EditInPlace) ayra.Dimens
 	return Surface(c, root, func(c ayra.Context) ayra.Dimensions {
 		if !state.editing {
 			return state.open.click.Layout(c.Context, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+				// On the baseline: the word is set smaller than the text beside
+				// it, and centred it floated above the line the text sat on.
+				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Baseline}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						shown, ink := p.Value, t.Colours.Foreground
 						if shown == "" {

@@ -77,8 +77,14 @@ func (p BadgeProps) colours(t theme.Theme) (fill, ink, border color.NRGBA) {
 	switch p.Variant {
 	case Secondary:
 		return t.Colours.Secondary, t.Colours.SecondaryForeground, transparent
-	case Outline, Ghost:
+	case Outline:
 		return transparent, t.Colours.Foreground, t.Colours.Border
+	case Ghost:
+		// Nothing around it until something is over it: the stylesheet gives a
+		// ghost badge the colour of its text and a transparent border, and draws
+		// the muted wash only on hover. The first answer here shared the
+		// outline's line, so the two were the same badge.
+		return transparent, t.Colours.Foreground, transparent
 	case Destructive:
 		return t.Colours.Destructive, t.Colours.PrimaryForeground, transparent
 	case Link:

@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/arandu-io/ayra"
 	"github.com/arandu-io/ayra/engine/layout"
@@ -12,6 +13,7 @@ import (
 	"github.com/arandu-io/ayra/engine/op/paint"
 	"github.com/arandu-io/ayra/engine/text"
 	"github.com/arandu-io/ayra/engine/unit"
+	"github.com/arandu-io/ayra/theme"
 )
 
 // FigureProps is something shown with a caption under it.
@@ -130,15 +132,35 @@ func (p HighlightProps) layout(c ayra.Context) ayra.Dimensions {
 // Case-insensitive, because a search that only matched the capitalisation
 // somebody typed would mark nothing on most results -- and one that marked
 // nothing looks like a search that found the wrong thing.
+//
+// The characters are compared one to one under simple case folding, the
+// comparison [strings.EqualFold] makes, and a lower-cased copy is not searched:
+// lowering can change how many bytes a character takes ("Ⱥ" is two and "ⱥ" is
+// three), so an offset found in the copy points somewhere else in the original
+// -- past its end, which is a panic, or into the middle of a character. This is
+// the rule Kyse's Highlight follows, so a line marks the same words on both
+// sides.
 func (p HighlightProps) split() (before, match, after string) {
 	if p.Match == "" {
 		return p.Text, "", ""
 	}
-	at := strings.Index(strings.ToLower(p.Text), strings.ToLower(p.Match))
-	if at < 0 {
-		return p.Text, "", ""
+
+	// starts holds the byte offset of every character and then the end, so a run
+	// of n characters from the i-th is Text[starts[i]:starts[i+n]].
+	starts := make([]int, 0, len(p.Text)+1)
+	for at := range p.Text {
+		starts = append(starts, at)
 	}
-	return p.Text[:at], p.Text[at : at+len(p.Match)], p.Text[at+len(p.Match):]
+	starts = append(starts, len(p.Text))
+
+	width := utf8.RuneCountInString(p.Match)
+	for i := 0; i+width < len(starts); i++ {
+		from, to := starts[i], starts[i+width]
+		if strings.EqualFold(p.Text[from:to], p.Match) {
+			return p.Text[:from], p.Text[from:to], p.Text[to:]
+		}
+	}
+	return p.Text, "", ""
 }
 
 // marked draws the matched part over a wash.
@@ -151,9 +173,16 @@ func marked(c ayra.Context, match string, size unit.Sp, ink color.NRGBA) ayra.Di
 	dims := drawText(c, match, size, ink, 1, text.Start, semibold())
 	drawn := measure.Stop()
 
-	paint.FillShape(c.Ops, wash(c.Theme.Colours.Primary), clip.Rect(image.Rectangle{Max: dims.Size}).Op())
+	paint.FillShape(c.Ops, matchWash(c.Theme), clip.Rect(image.Rectangle{Max: dims.Size}).Op())
 	drawn.Add(c.Ops)
 	return dims
+}
+
+// matchWash is the wash behind a match: a fifth of the primary colour over the page,
+// in either scheme, which is what is left of a highlighter in a palette with no
+// hue. A tenth was too little to see against white.
+func matchWash(t theme.Theme) color.NRGBA {
+	return translucent(t.Colours.Primary, t.Colours.Background, 0.2)
 }
 
 // FeedProps is a column of entries in time order.
