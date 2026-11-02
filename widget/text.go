@@ -104,15 +104,29 @@ func (t Tone) ink(th theme.Theme) color.NRGBA {
 	case Danger:
 		return th.Colours.Destructive
 	case Accent:
-		// The ring rather than the primary colour. Primary and the ordinary
-		// foreground are thirteen of two hundred and fifty-five apart in one
-		// scheme and twenty-one in the other, which is less than the tolerance
-		// the picture comparison allows between two machines -- so a word
-		// marked accent and a word beside it were the same word, and a closed
-		// set of four tones had three a reader could tell apart.
-		return th.Colours.Ring
+		// Not the primary colour: primary and the ordinary foreground are
+		// thirteen of two hundred and fifty-five apart in one scheme and
+		// twenty-one in the other, which is less than the tolerance the picture
+		// comparison allows between two machines -- so a word marked accent and
+		// a word beside it were the same word, and a closed set of four tones
+		// had three a reader could tell apart.
+		//
+		// And not the ring either, which was the first answer: it is a colour
+		// made for a focus outline, two and a half to one against white, so in
+		// the light scheme the one line "meant to be found first" was the
+		// faintest text on the screen, fainter than the muted one beside it.
+		// The halfway point between the foreground and the muted foreground is
+		// what a palette with no hue has left: it reads against either ground
+		// and is more than thirty from both neighbours.
+		return halfway(th.Colours.Foreground, th.Colours.MutedForeground)
 	}
 	return th.Colours.Foreground
+}
+
+// halfway is the colour midway between two, on every channel, opaque.
+func halfway(a, b color.NRGBA) color.NRGBA {
+	mid := func(x, y uint8) uint8 { return uint8((uint16(x) + uint16(y)) / 2) }
+	return color.NRGBA{R: mid(a.R, b.R), G: mid(a.G, b.G), B: mid(a.B, b.B), A: 255}
 }
 
 // TextProps is what a piece of text is drawn from.
