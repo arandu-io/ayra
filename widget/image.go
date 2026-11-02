@@ -14,6 +14,7 @@ import (
 
 	"github.com/arandu-io/ayra"
 	"github.com/arandu-io/ayra/engine/f32"
+	"github.com/arandu-io/ayra/engine/layout"
 	"github.com/arandu-io/ayra/engine/op"
 	"github.com/arandu-io/ayra/engine/op/clip"
 	"github.com/arandu-io/ayra/engine/op/paint"
@@ -187,7 +188,7 @@ func (p ImageProps) Layout(c ayra.Context, state *Image) ayra.Dimensions {
 		height = c.Dp(p.Height)
 	}
 	size := image.Pt(width, height)
-	radius := c.Dp(unit.Dp(style.Radius.Points()))
+	radius := fitRadius(c.Dp(unit.Dp(style.Radius.Points())), size)
 
 	close := func() {}
 	if p.Alt != "" {
@@ -201,12 +202,16 @@ func (p ImageProps) Layout(c ayra.Context, state *Image) ayra.Dimensions {
 	case failed:
 		paintShape(c, size, style.Background.NRGBA(), color.NRGBA{}, radius, 0)
 		if p.Alt != "" {
+			// Centred on the block by measuring the line: the first answer
+			// moved it down by the type size, which put it a few points above
+			// the middle of any block and further above it in a tall one.
 			inner := c
-			inner.Constraints.Min, inner.Constraints.Max = image.Point{}, size
-			offset := op.Offset(image.Pt(0, size.Y/2-c.Dp(unit.Dp(t.Type.Small)))).Push(c.Ops)
-			inner.Constraints.Min.X = size.X
-			drawText(inner, p.Alt, unit.Sp(t.Type.Small), style.Foreground.NRGBA(), 1, text.Middle, plain())
-			offset.Pop()
+			inner.Constraints = layout.Exact(size)
+			layout.Center.Layout(inner.Context, func(gtx layout.Context) layout.Dimensions {
+				line := c.With(gtx)
+				line.Constraints.Min = image.Point{}
+				return drawText(line, p.Alt, unit.Sp(t.Type.Small), style.Foreground.NRGBA(), 1, text.Middle, plain())
+			})
 		}
 	default:
 		paintShape(c, size, style.Background.NRGBA(), color.NRGBA{}, radius, 0)
