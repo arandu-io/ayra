@@ -95,14 +95,7 @@ func (p ButtonProps) Layout(c ayra.Context, state *Button) ayra.Dimensions {
 	}
 
 	if !p.Disabled && (state.Pressed() || state.Hovered()) {
-		switch {
-		case state.Pressed() && style.PressedBackground.IsSet():
-			fill = style.PressedBackground.NRGBA()
-		case !state.Pressed() && style.HoverBackground.IsSet():
-			fill = style.HoverBackground.NRGBA()
-		default:
-			fill = press(fill, state.Pressed())
-		}
+		fill = feedback(style, fill, ink, state.Pressed())
 	}
 	style.Background, style.Foreground, style.Border = theme.Colour(fill), theme.Colour(ink), theme.Colour(border)
 
@@ -358,6 +351,36 @@ func underline(c ayra.Context, dims ayra.Dimensions, content string, style theme
 	paint.FillShape(c.Ops, style.Foreground.NRGBA(), clip.Rect(rule).Op())
 }
 
+// feedback is the fill a button draws while the pointer is over it or on it.
+//
+// What the style says for the state wins, and a fill with something to darken is
+// darkened. A fill with nothing to darken -- the outline and the ghost, which
+// are drawn on whatever is behind them -- gets a wash of its own ink: the wash is
+// the one mark that says the pointer landed, and a black one is invisible on the
+// dark scheme, where the ground is black already.
+func feedback(style theme.Style, fill, ink color.NRGBA, held bool) color.NRGBA {
+	switch {
+	case held && style.PressedBackground.IsSet():
+		return style.PressedBackground.NRGBA()
+	case !held && style.HoverBackground.IsSet():
+		return style.HoverBackground.NRGBA()
+	case fill.A == 0:
+		return inkWash(ink, held)
+	}
+	return press(fill, held)
+}
+
+// inkWash is a control's own ink at a strength a fill can carry, in two steps
+// for the same reason [press] has two: hover and press have to be told apart by
+// eye.
+func inkWash(ink color.NRGBA, held bool) color.NRGBA {
+	ink.A = 12
+	if held {
+		ink.A = 28
+	}
+	return ink
+}
+
 // fade halves the alpha, which is how a control says "not now" without the
 // palette naming a colour for it.
 func fade(c color.NRGBA) color.NRGBA {
@@ -376,8 +399,10 @@ func press(c color.NRGBA, held bool) color.NRGBA {
 		shade = 28
 	}
 	if c.A == 0 {
-		// Nothing to darken: an outline or a ghost gets a wash instead, taken
-		// from the ink it will draw with rather than from a colour of its own.
+		// Nothing to darken: an outline or a ghost gets a wash instead. It is
+		// black here because this function has no ink to take it from, and a black
+		// wash is invisible on the dark scheme: a button drawn from the palette
+		// asks [inkWash], which is the ink it draws with.
 		return color.NRGBA{A: shade}
 	}
 	return color.NRGBA{R: darken(c.R, shade), G: darken(c.G, shade), B: darken(c.B, shade), A: c.A}
