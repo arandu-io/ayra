@@ -20,6 +20,11 @@
   `AVCaptureSession` with a bi-planar 4:2:0 output, built and vetted but not yet run on a device;
   the application's `Info.plist` needs `NSCameraUsageDescription`. Elsewhere `camera.Supported`
   is false and `Start` answers `ErrUnsupported`.
+- `haptic`: touch feedback by meaning, not by motor. `haptic.Play(haptic.Tap)`, `haptic.Confirm`
+  and `haptic.Reject` return at once from any goroutine; Android plays the window view's
+  `performHapticFeedback` (`CONFIRM` and `REJECT` from API 30, no permission), iOS
+  `UIImpactFeedbackGenerator` and `UINotificationFeedbackGenerator`, and the other targets nothing
+  (`haptic.Supported` is false).
 
 ## [v0.10.3](https://github.com/arandu-io/ayra/compare/v0.10.2...v0.10.3) - 2026-11-18
 

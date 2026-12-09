@@ -343,6 +343,32 @@ func main() {
   torch (`camera.ErrNoTorch` on a lens without one; `Status.Torch` says so
   first).
 
+## Haptic feedback
+
+`haptic` is the short touch feedback under the finger. It names what the moment
+means, and each platform plays its own pattern for it, under the person's
+settings:
+
+```go
+package main
+
+import "github.com/arandu-io/ayra/haptic"
+
+func plateRead(fresh bool) {
+	if fresh {
+		haptic.Play(haptic.Confirm) // a plate read; Tap for a control, Reject for a refusal
+	}
+}
+
+func main() { plateRead(true) }
+```
+
+`haptic.Play` returns at once and is safe from any goroutine. Android plays it
+through the window's `View.performHapticFeedback` (no permission), iOS through
+`UIImpactFeedbackGenerator` and `UINotificationFeedbackGenerator`; elsewhere it
+is silence and `haptic.Supported` is false. Nothing may depend on it: a person
+who turned touch feedback off feels nothing.
+
 ## Install
 
 ```sh
