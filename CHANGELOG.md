@@ -43,6 +43,13 @@
   It may be asked before the field was ever drawn and takes effect when the field is laid out;
   it covers `InputProps`, `TextareaProps` and every field built on them, and a disabled field
   keeps the request until it is enabled.
+- `widget`: `OneTimeCode.Focus` gives the row of squares the keyboard without a tap, as
+  `Input.Focus` does, so the screen that asks for a code opens ready to type it.
+- `appsettings`: `appsettings.Open` shows the application's own page in the system's settings,
+  where a refused permission is turned back on: Android's
+  `Settings.ACTION_APPLICATION_DETAILS_SETTINGS` for the package, from the current activity;
+  iOS's `UIApplication.openSettingsURLString` (built, not yet run on a device). Elsewhere it
+  answers `ErrUnsupported` and `appsettings.Supported` is false.
 - `haptic`: touch feedback by meaning, not by motor. `haptic.Play(haptic.Tap)`, `haptic.Confirm`
   and `haptic.Reject` return at once from any goroutine; Android plays the window view's
   `performHapticFeedback` (`CONFIRM` and `REJECT` from API 30, no permission), iOS

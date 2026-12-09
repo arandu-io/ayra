@@ -457,6 +457,42 @@ through the window's `View.performHapticFeedback` (no permission), iOS through
 is silence and `haptic.Supported` is false. Nothing may depend on it: a person
 who turned touch feedback off feels nothing.
 
+## The application's settings page
+
+A permission refused is not asked again by the platform: Android stops showing
+its dialog after the second refusal, iOS after the first. `appsettings.Open`
+takes the person to the application's own page in the system's settings,
+where the switch is, and the screen asks again when the application comes
+back to the foreground.
+
+```go
+package main
+
+import (
+	"errors"
+
+	"github.com/arandu-io/ayra/appsettings"
+	"github.com/arandu-io/ayra/camera"
+)
+
+func main() {
+	_ = camera.Start(camera.Config{
+		OnFrame: func(camera.Frame) {},
+		OnStatus: func(s camera.Status) {
+			if s.State == camera.Failed && errors.Is(s.Err, camera.ErrPermissionDenied) && appsettings.Supported() {
+				_ = appsettings.Open() // from a button "Abrir ajustes", never on its own
+			}
+		},
+	})
+}
+```
+
+- **Android** opens `Settings.ACTION_APPLICATION_DETAILS_SETTINGS` for the
+  application's package from the current activity, so Back returns to it.
+- **iOS** opens `UIApplication.openSettingsURLString`; it compiles and is not
+  yet tested on a device.
+- **Other targets** answer `appsettings.ErrUnsupported`.
+
 ## Install
 
 ```sh
