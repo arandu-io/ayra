@@ -1,0 +1,313 @@
+@import AVFoundation;
+@import CoreMedia;
+@import CoreVideo;
+@import UIKit;
+
+#include "_cgo_export.h"
+#include "camera_ios.h"
+
+// The iOS half of the live camera: an AVCaptureSession delivering bi-planar
+// 4:2:0 full-range pictures to a delegate on a serial queue of its own, handed
+// to Go by pointer while the pixel buffer is locked. Every change to the session
+// is made on that queue, so the delegate and the controls never meet.
+
+// The states and lenses, in the order of camera.State and camera.Facing.
+enum { AYRA_IDLE = 0, AYRA_NEEDS_PERMISSION = 1, AYRA_OPENING = 2, AYRA_RUNNING = 3, AYRA_PAUSED = 4, AYRA_FAILED = 5 };
+enum { AYRA_BACK = 0, AYRA_FRONT = 1 };
+
+static void *const queueKey = (void *)&queueKey;
+
+@interface AyraCamera : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
+@property(nonatomic, strong) dispatch_queue_t queue;
+@property(nonatomic, strong) AVCaptureSession *session;
+@property(nonatomic, strong) AVCaptureDevice *device;
+@property(nonatomic, strong) AVCaptureConnection *connection;
+@property(nonatomic) int width, height, facing;
+@property(nonatomic) BOOL wanted, torch, observing;
+@property(nonatomic) AVCaptureVideoOrientation orientation;
+@end
+
+@implementation AyraCamera
+
++ (instancetype)shared {
+	static AyraCamera *camera;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		camera = [[AyraCamera alloc] init];
+		camera.queue = dispatch_queue_create("io.arandu.ayra.camera", DISPATCH_QUEUE_SERIAL);
+		dispatch_queue_set_specific(camera.queue, queueKey, queueKey, NULL);
+		camera.orientation = AVCaptureVideoOrientationPortrait;
+	});
+	return camera;
+}
+
+// sync runs block on the camera's queue and waits, or runs it in place when the
+// caller is already on it (a handler that asks for the torch).
+- (void)sync:(dispatch_block_t)block {
+	if (dispatch_get_specific(queueKey) == queueKey) {
+		block();
+	} else {
+		dispatch_sync(self.queue, block);
+	}
+}
+
+- (void)report:(int)state code:(const char *)code detail:(NSString *)detail {
+	int width = 0, height = 0;
+	if (state == AYRA_RUNNING && self.device != nil) {
+		CMVideoDimensions d = CMVideoFormatDescriptionGetDimensions(self.device.activeFormat.formatDescription);
+		width = d.width;
+		height = d.height;
+	}
+	int torch = self.device != nil && self.device.hasTorch;
+	ayraCameraStatus(state, self.facing, width, height, torch, (char *)(code ? code : ""), (char *)(detail ? detail.UTF8String : ""));
+}
+
+- (void)observe {
+	if (self.observing) {
+		return;
+	}
+	self.observing = YES;
+	NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+	__weak AyraCamera *weak = self;
+	[center addObserverForName:UIDeviceOrientationDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+		UIDeviceOrientation o = [UIDevice currentDevice].orientation;
+		dispatch_async(weak.queue, ^{ [weak turn:o]; });
+	}];
+	[center addObserverForName:AVCaptureSessionWasInterruptedNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+		dispatch_async(weak.queue, ^{
+			if (note.object == weak.session) {
+				[weak report:AYRA_PAUSED code:"" detail:nil];
+			}
+		});
+	}];
+	[center addObserverForName:AVCaptureSessionInterruptionEndedNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+		dispatch_async(weak.queue, ^{
+			if (note.object == weak.session) {
+				[weak report:AYRA_RUNNING code:"" detail:nil];
+			}
+		});
+	}];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
+	});
+}
+
+// turn follows the device: the connection turns the pictures upright, so Go
+// is always handed them with a rotation of 0. A face-up or unknown orientation
+// keeps the last one.
+- (void)turn:(UIDeviceOrientation)o {
+	switch (o) {
+	case UIDeviceOrientationPortrait: self.orientation = AVCaptureVideoOrientationPortrait; break;
+	case UIDeviceOrientationPortraitUpsideDown: self.orientation = AVCaptureVideoOrientationPortraitUpsideDown; break;
+	case UIDeviceOrientationLandscapeLeft: self.orientation = AVCaptureVideoOrientationLandscapeRight; break;
+	case UIDeviceOrientationLandscapeRight: self.orientation = AVCaptureVideoOrientationLandscapeLeft; break;
+	default: return;
+	}
+	if (self.connection.isVideoOrientationSupported) {
+		self.connection.videoOrientation = self.orientation;
+	}
+}
+
+- (void)begin {
+	[self observe];
+	AVAuthorizationStatus status = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo];
+	if (status == AVAuthorizationStatusAuthorized) {
+		[self open];
+		return;
+	}
+	if (status != AVAuthorizationStatusNotDetermined) {
+		[self report:AYRA_FAILED code:"permission_denied" detail:nil];
+		return;
+	}
+	[self report:AYRA_NEEDS_PERMISSION code:"" detail:nil];
+	[AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo completionHandler:^(BOOL granted) {
+		dispatch_async(self.queue, ^{
+			if (!self.wanted) {
+				return;
+			}
+			if (granted) {
+				[self open];
+			} else {
+				[self report:AYRA_FAILED code:"permission_denied" detail:nil];
+			}
+		});
+	}];
+}
+
+- (NSString *)presetFor:(int)width height:(int)height {
+	int side = MAX(width, height);
+	if (side >= 3840) {
+		return AVCaptureSessionPreset3840x2160;
+	}
+	if (side >= 1920) {
+		return AVCaptureSessionPreset1920x1080;
+	}
+	if (side >= 1280) {
+		return AVCaptureSessionPreset1280x720;
+	}
+	return AVCaptureSessionPreset640x480;
+}
+
+- (void)open {
+	if (self.session != nil || !self.wanted) {
+		return;
+	}
+	[self report:AYRA_OPENING code:"" detail:nil];
+	AVCaptureDevicePosition position = self.facing == AYRA_FRONT ? AVCaptureDevicePositionFront : AVCaptureDevicePositionBack;
+	AVCaptureDevice *device = [AVCaptureDevice defaultDeviceWithDeviceType:AVCaptureDeviceTypeBuiltInWideAngleCamera
+	                                                             mediaType:AVMediaTypeVideo
+	                                                              position:position];
+	if (device == nil) {
+		[self report:AYRA_FAILED code:"no_camera" detail:nil];
+		return;
+	}
+	NSError *error = nil;
+	AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice:device error:&error];
+	if (input == nil) {
+		[self report:AYRA_FAILED code:"error" detail:error.localizedDescription];
+		return;
+	}
+	AVCaptureSession *session = [[AVCaptureSession alloc] init];
+	[session beginConfiguration];
+	NSString *preset = [self presetFor:self.width height:self.height];
+	if ([session canSetSessionPreset:preset]) {
+		session.sessionPreset = preset;
+	}
+	AVCaptureVideoDataOutput *output = [[AVCaptureVideoDataOutput alloc] init];
+	output.videoSettings = @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)};
+	output.alwaysDiscardsLateVideoFrames = YES;
+	[output setSampleBufferDelegate:self queue:self.queue];
+	if (![session canAddInput:input] || ![session canAddOutput:output]) {
+		[session commitConfiguration];
+		[self report:AYRA_FAILED code:"error" detail:@"the capture session refused the camera"];
+		return;
+	}
+	[session addInput:input];
+	[session addOutput:output];
+	AVCaptureConnection *connection = [output connectionWithMediaType:AVMediaTypeVideo];
+	if (connection.isVideoMirroringSupported) {
+		connection.automaticallyAdjustsVideoMirroring = NO;
+		connection.videoMirrored = NO; // what the sensor sees; a preview mirrors it
+	}
+	if (connection.isVideoOrientationSupported) {
+		connection.videoOrientation = self.orientation;
+	}
+	[session commitConfiguration];
+
+	self.session = session;
+	self.device = device;
+	self.connection = connection;
+	[session startRunning];
+	if (self.torch) {
+		[self light:YES];
+	}
+	[self report:AYRA_RUNNING code:"" detail:nil];
+}
+
+- (void)close {
+	[self.session stopRunning];
+	self.session = nil;
+	self.device = nil;
+	self.connection = nil;
+}
+
+- (const char *)light:(BOOL)on {
+	AVCaptureDevice *device = self.device;
+	if (device == nil) {
+		return NULL; // applied when the camera opens
+	}
+	if (!device.hasTorch) {
+		return "no_torch";
+	}
+	NSError *error = nil;
+	if (![device lockForConfiguration:&error]) {
+		return "torch_failed";
+	}
+	device.torchMode = on ? AVCaptureTorchModeOn : AVCaptureTorchModeOff;
+	[device unlockForConfiguration];
+	return NULL;
+}
+
+- (void)captureOutput:(AVCaptureOutput *)output didOutputSampleBuffer:(CMSampleBufferRef)sample fromConnection:(AVCaptureConnection *)connection {
+	CVPixelBufferRef pixels = CMSampleBufferGetImageBuffer(sample);
+	if (pixels == NULL || CVPixelBufferGetPlaneCount(pixels) < 2) {
+		return;
+	}
+	if (CVPixelBufferLockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) {
+		return;
+	}
+	void *y = CVPixelBufferGetBaseAddressOfPlane(pixels, 0);
+	void *uv = CVPixelBufferGetBaseAddressOfPlane(pixels, 1);
+	size_t yStride = CVPixelBufferGetBytesPerRowOfPlane(pixels, 0);
+	size_t uvStride = CVPixelBufferGetBytesPerRowOfPlane(pixels, 1);
+	size_t yLen = yStride * CVPixelBufferGetHeightOfPlane(pixels, 0);
+	size_t uvLen = uvStride * CVPixelBufferGetHeightOfPlane(pixels, 1);
+	int width = (int)CVPixelBufferGetWidth(pixels);
+	int height = (int)CVPixelBufferGetHeight(pixels);
+	CMTime at = CMSampleBufferGetPresentationTimeStamp(sample);
+	long long nanos = at.timescale > 0 ? (long long)(CMTimeGetSeconds(at) * 1e9) : 0;
+	if (y != NULL && uv != NULL) {
+		ayraCameraFrame(y, (int)yLen, uv, (int)uvLen, (int)yStride, (int)uvStride, width, height, self.facing, nanos);
+	}
+	CVPixelBufferUnlockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly);
+}
+
+@end
+
+void ayra_camera_start(int width, int height, int facing) {
+	AyraCamera *c = [AyraCamera shared];
+	dispatch_async(c.queue, ^{
+		BOOL reopen = c.session != nil && (c.width != width || c.height != height || c.facing != facing);
+		c.width = width;
+		c.height = height;
+		c.facing = facing;
+		c.wanted = YES;
+		if (reopen) {
+			[c close];
+		}
+		[c begin];
+	});
+}
+
+void ayra_camera_stop(void) {
+	AyraCamera *c = [AyraCamera shared];
+	dispatch_async(c.queue, ^{
+		c.wanted = NO;
+		c.torch = NO;
+		[c close];
+		[c report:AYRA_IDLE code:"" detail:nil];
+	});
+}
+
+const char *ayra_camera_facing(int facing) {
+	AyraCamera *c = [AyraCamera shared];
+	__block const char *answer = NULL;
+	[c sync:^{
+		if (!c.wanted) {
+			answer = "not_running";
+			return;
+		}
+		if (c.facing == facing) {
+			return;
+		}
+		c.facing = facing;
+		c.torch = NO;
+		[c close];
+		[c open];
+	}];
+	return answer;
+}
+
+const char *ayra_camera_torch(int on) {
+	AyraCamera *c = [AyraCamera shared];
+	__block const char *answer = NULL;
+	[c sync:^{
+		if (!c.wanted) {
+			answer = "not_running";
+			return;
+		}
+		c.torch = on != 0;
+		answer = [c light:on != 0];
+	}];
+	return answer;
+}

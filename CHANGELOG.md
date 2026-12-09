@@ -1,5 +1,26 @@
 # Release Notes
 
+## Unreleased
+
+### Added
+
+- `camera`: the device's own camera, live. `camera.Start` asks for it and hands every picture to
+  `Config.OnFrame` as the planes of a 4:2:0 image (`camera.Frame`: Y, U and V with their strides,
+  the size, the rotation that stands it upright, the lens and the sensor's clock), lent by pointer
+  for the length of the call and never queued: only the newest picture is taken, and a handler busy
+  with the last one returns and drops it. `Config.OnStatus` hears the state (`Idle`,
+  `NeedsPermission`, `Opening`, `Running`, `Paused`, `Failed` with `ErrPermissionDenied`,
+  `ErrNoCamera` or the platform's reason), the size and whether the lens has a torch.
+  `camera.SetFacing` changes the lens, `camera.SetTorch` lights the torch, `camera.Stop` releases
+  the camera, and `Frame.Preview` draws a small upright copy for the screen (mirrored for the front
+  lens). On Android it is Camera2 with an `ImageReader` of `YUV_420_888`
+  (`io.arandu.ayra.camera.AyraCamera`, compiled from the package's `android` directory, with the
+  camera permission in the manifest): the permission is asked once per start, and the camera is
+  released when the activity pauses and opened again when it resumes. On iOS it is an
+  `AVCaptureSession` with a bi-planar 4:2:0 output, built and vetted but not yet run on a device;
+  the application's `Info.plist` needs `NSCameraUsageDescription`. Elsewhere `camera.Supported`
+  is false and `Start` answers `ErrUnsupported`.
+
 ## [v0.10.3](https://github.com/arandu-io/ayra/compare/v0.10.2...v0.10.3) - 2026-11-18
 
 **Full Changelog**: https://github.com/arandu-io/ayra/compare/v0.10.2...v0.10.3

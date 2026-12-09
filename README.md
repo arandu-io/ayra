@@ -240,6 +240,109 @@ What each needs from the platform, and what it costs:
   of a message or a picture. The server decides what a device is sent and what it
   may watch.
 
+## The device's camera
+
+`camera` is the device's own camera, live, for an application that reads what
+it sees -- a plate, a code, a document. It hands over the newest picture as the
+planes of a 4:2:0 image, by pointer and without a copy, for the length of one
+call; a handler still busy with the last picture returns at once and the new
+one is dropped, so nothing queues behind a slow reader. The permission, the
+lens, the torch and the trips to the background are the package's.
+
+```go
+package main
+
+import (
+	"image"
+	"sync"
+	"sync/atomic"
+
+	"github.com/arandu-io/ayra"
+	"github.com/arandu-io/ayra/camera"
+	"github.com/arandu-io/ayra/shell"
+	"github.com/arandu-io/ayra/widget"
+)
+
+func main() {
+	var (
+		video   widget.Video
+		mu      sync.Mutex
+		shown   *image.RGBA
+		seq     uint64
+		busy    atomic.Bool
+		redraw  func()
+		caption = "Allow the camera to read"
+	)
+	pictures := make(chan []byte, 1)
+
+	go func() { // the reader: one picture at a time
+		for gray := range pictures {
+			_ = gray // read it: a plate, a code
+			busy.Store(false)
+		}
+	}()
+
+	_ = camera.Start(camera.Config{
+		Width: 1280, Height: 720,
+		OnFrame: func(f camera.Frame) { // the camera's thread; f is lent
+			w, h := f.UprightSize()
+			preview := image.NewRGBA(image.Rect(0, 0, w/4, h/4))
+			_ = f.Preview(preview)
+			mu.Lock()
+			shown, seq = preview, seq+1
+			again := redraw
+			mu.Unlock()
+			if again != nil {
+				again()
+			}
+			if !busy.CompareAndSwap(false, true) {
+				return // the reader has the last one: drop this one
+			}
+			pictures <- append([]byte(nil), f.Y...) // copy what outlives the call
+		},
+		OnStatus: func(s camera.Status) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch s.State {
+			case camera.Running:
+				caption = ""
+			case camera.Failed:
+				caption = "The camera is not available"
+			}
+		},
+	})
+
+	shell.Exit(shell.Run(shell.Config{Title: "Reader"}, func(c ayra.Context) ayra.Dimensions {
+		mu.Lock()
+		redraw = c.Redraw
+		frame, n, text := shown, seq, caption
+		mu.Unlock()
+		return widget.VideoProps{Frame: frame, Seq: n, Caption: text, Label: "Camera"}.Layout(c, &video)
+	}))
+}
+```
+
+- **Android** is Camera2 with an `ImageReader` of `YUV_420_888` that keeps the
+  newest picture; the Java half is compiled from the package's `android`
+  directory and the camera permission is written into the manifest by the same
+  import. The permission is asked once per `Start`: a refusal is reported as
+  `camera.ErrPermissionDenied` and not asked again in a loop. The camera is
+  released when the activity pauses and opens again, by itself, when it
+  resumes (`camera.Paused`). `Frame.Rotation` says how far to turn the picture
+  to stand upright.
+- **iOS** is an `AVCaptureSession` with a video data output of bi-planar 4:2:0
+  (NV12) that drops late pictures; the connection turns them upright, so
+  `Frame.Rotation` is 0. The application's `Info.plist` needs
+  `NSCameraUsageDescription`, which `aru` does not write yet. It compiles and is
+  not yet tested on a device.
+- **Other targets** have no camera here: `camera.Supported` is false and
+  `camera.Start` answers `camera.ErrUnsupported`.
+- `Frame.Preview` draws a small upright copy for the screen, mirrored for the
+  front lens; the frame itself is what the sensor saw, which is what a reader
+  wants. `camera.SetFacing` changes the lens and `camera.SetTorch` lights the
+  torch (`camera.ErrNoTorch` on a lens without one; `Status.Torch` says so
+  first).
+
 ## Install
 
 ```sh
