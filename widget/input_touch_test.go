@@ -170,3 +170,33 @@ func TestFocusGivesTheOneTimeCodeTheKeyboardWithoutATap(t *testing.T) {
 		t.Errorf("the code holds %q after Focus and typing, want %q", got, "123")
 	}
 }
+
+// A dialog or a sheet that opens with a field ready to type -- a search for a
+// plate -- gives the field the keyboard, not itself. The panel claimed the
+// focus after drawing its content, the same frame the field had asked for it:
+// on a phone the on-screen keyboard came up and what was typed went nowhere.
+func TestFocusInsideAPanelThatOpensKeepsTheKeyboard(t *testing.T) {
+	for _, sheet := range []bool{false, true} {
+		p := newPanel()
+		var dialog widget.Dialog
+		var state widget.Input
+		screen := func(c ayra.Context) ayra.Dimensions {
+			field := func(c ayra.Context) ayra.Dimensions {
+				return widget.InputProps{Placeholder: "ABC1D23"}.Layout(c, &state)
+			}
+			if sheet {
+				return widget.DrawerProps{Side: widget.Bottom, Modal: true, Dismissible: true}.Layout(c, &dialog, field)
+			}
+			return widget.DialogProps{Modal: true, Dismissible: true}.Layout(c, &dialog, field)
+		}
+		p.draw(screen)
+		state.Focus()
+		dialog.Open()
+		p.draw(screen)
+		typeText(p, screen, "bra")
+
+		if got := state.Text(); got != "bra" {
+			t.Errorf("sheet %v: the field holds %q after the panel opened with it focused, want %q", sheet, got, "bra")
+		}
+	}
+}

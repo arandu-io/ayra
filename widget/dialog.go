@@ -166,6 +166,7 @@ func inWindow(c ayra.Context, draw func(ayra.Context, image.Rectangle) ayra.Dime
 // has.
 func (p DialogProps) place(c ayra.Context, state *Dialog, content ayra.Widget, window image.Rectangle) ayra.Dimensions {
 	state.overlay(c, window, p.Modal, p.Modal || p.Dismissible)
+	state.claimFocus(c, p.Modal, p.Dismissible)
 
 	width := p.Width
 	if width == 0 {
@@ -267,6 +268,24 @@ func (d *Dialog) overlay(c ayra.Context, area image.Rectangle, modal, listening 
 	}
 }
 
+// claimFocus takes the keyboard for the panel the first frame it is open, so
+// nothing behind it reads a keystroke. It takes it once: every frame would take
+// it back from the field the person just touched inside the sheet, and the
+// field would never keep what is typed.
+//
+// It runs before the content is drawn. A field inside that asks for the
+// keyboard on the frame the panel opens (Input.Focus, a search that opens
+// ready to type) is then asked after the panel, and keeps it. Claimed after
+// the content, as it was, the panel took the focus back from the field the
+// same frame the field raised the on-screen keyboard: the keyboard was up,
+// nothing had the caret, and what was typed went nowhere.
+func (d *Dialog) claimFocus(c ayra.Context, modal, dismissible bool) {
+	if (modal || dismissible) && !d.focused {
+		d.focused = true
+		c.Execute(key.FocusCmd{Tag: d})
+	}
+}
+
 // dismiss reads what closes the dialog: escape, the back key, and a press that
 // landed on the barrier rather than on the panel.
 //
@@ -275,11 +294,9 @@ func (d *Dialog) overlay(c ayra.Context, area image.Rectangle, modal, listening 
 // the application, and a question that must be answered is not something the
 // back key should walk away from.
 func (d *Dialog) dismiss(c ayra.Context, modal, dismissible bool) {
-	// The dialog takes the keyboard when it opens, so nothing behind it reads a
-	// keystroke. It takes it once: every frame would take it back from the field
-	// the person just touched inside the sheet, and the field would never keep
-	// what is typed. Escape is read whatever holds the focus, for the same
-	// reason -- it has to close the dialog from inside a field as well.
+	// The keyboard was taken when the panel opened (claimFocus). Escape is
+	// read whatever holds the focus -- it has to close the dialog from inside
+	// a field as well.
 	if modal || dismissible {
 		// The panel is a stop of its own, and a modal one is the trap: Tab
 		// walks what is declared from here on, which is the panel's content,
@@ -289,10 +306,6 @@ func (d *Dialog) dismiss(c ayra.Context, modal, dismissible bool) {
 			if _, ok := c.Event(key.FocusFilter{Target: d, Trap: modal}); !ok {
 				break
 			}
-		}
-		if !d.focused {
-			d.focused = true
-			c.Execute(key.FocusCmd{Tag: d})
 		}
 	}
 	if dismissible || modal {

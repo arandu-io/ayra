@@ -99,6 +99,7 @@ func (p DrawerProps) layout(c ayra.Context, state *Dialog, content ayra.Widget) 
 func (p DrawerProps) place(c ayra.Context, state *Dialog, content ayra.Widget, window image.Rectangle) ayra.Dimensions {
 	area := c.Constraints.Max
 	state.overlay(c, window, p.Modal, p.Modal || p.Dismissible)
+	state.claimFocus(c, p.Modal, p.Dismissible)
 
 	size := p.Size
 	if size == 0 {
