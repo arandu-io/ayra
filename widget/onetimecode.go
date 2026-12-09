@@ -25,6 +25,10 @@ type OneTimeCode struct {
 // Code is what has been typed so far.
 func (o *OneTimeCode) Code() string { return o.input.Text() }
 
+// Focus gives the row the keyboard without a tap, as [Input.Focus] does, so
+// the screen that asks for a code opens ready to type it.
+func (o *OneTimeCode) Focus() { o.input.Focus() }
+
 // Set replaces the code, for a code the platform filled in or a test.
 func (o *OneTimeCode) Set(code string) {
 	o.input.SetText(code)
@@ -162,6 +166,7 @@ func (p OneTimeCodeProps) Layout(c ayra.Context, state *OneTimeCode) ayra.Dimens
 		ec := c
 		ec.Constraints = layout.Exact(row)
 		editor.Layout(ec.Context, c.Shaper, c.Theme.Type.Resolve(font.Font{}), unit.Sp(t.Type.Body), ink, ink)
+		state.input.giveFocus(c, p.Disabled)
 		return ayra.Dimensions{Size: row}
 	})
 }

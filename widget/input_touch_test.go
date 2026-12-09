@@ -153,3 +153,20 @@ func TestFocusWaitsForADisabledFieldToBeEnabled(t *testing.T) {
 		t.Errorf("after enabling, the field holds %q, want %q", got, "y")
 	}
 }
+
+// The screen that asks for the code sent by e-mail opens with the keyboard up
+// on the squares, and the digits typed fill them.
+func TestFocusGivesTheOneTimeCodeTheKeyboardWithoutATap(t *testing.T) {
+	p := newPanel()
+	var code widget.OneTimeCode
+	code.Focus()
+	screen := func(c ayra.Context) ayra.Dimensions {
+		return widget.OneTimeCodeProps{}.Layout(c, &code)
+	}
+	p.draw(screen)
+	typeText(p, screen, "123")
+
+	if got := code.Code(); got != "123" {
+		t.Errorf("the code holds %q after Focus and typing, want %q", got, "123")
+	}
+}

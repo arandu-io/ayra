@@ -283,14 +283,21 @@ func (p InputProps) Layout(c ayra.Context, state *Input) ayra.Dimensions {
 				})
 			})
 	})
-	// After the editor is drawn, so it is a target of this frame: a focus
-	// given to a tag the frame has not declared is dropped.
-	if state.focus && !p.Disabled {
-		state.focus = false
-		c.Execute(key.FocusCmd{Tag: &state.editor})
-		c.Execute(key.SoftKeyboardCmd{Show: true})
-	}
+	state.giveFocus(c, p.Disabled)
 	return dims
+}
+
+// giveFocus hands the editor the keyboard a Focus asked for. It is called
+// once the editor is drawn, so the editor is a target of this frame: a focus
+// given to a tag the frame has not declared is dropped. A disabled field
+// keeps the request.
+func (i *Input) giveFocus(c ayra.Context, disabled bool) {
+	if !i.focus || disabled {
+		return
+	}
+	i.focus = false
+	c.Execute(key.FocusCmd{Tag: &i.editor})
+	c.Execute(key.SoftKeyboardCmd{Show: true})
 }
 
 // withIcons lays the editor between the icons the widget put in the box, at the
