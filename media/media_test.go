@@ -75,7 +75,7 @@ func TestSafeNameKeepsAFileInItsDirectory(t *testing.T) {
 func TestExtensionOfTheTypesAConversationCarries(t *testing.T) {
 	for typ, want := range map[string]string{
 		"image/jpeg": ".jpg", "IMAGE/PNG": ".png", "image/webp": ".webp", "application/pdf": ".pdf",
-		"audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/ogg": ".ogg", "audio/webm;codecs=opus": ".webm",
+		"audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/mp4a-latm": ".m4a", "audio/ogg": ".ogg", "audio/webm;codecs=opus": ".webm",
 		"audio/mpeg": ".mp3", "application/zip": "", "": "",
 	} {
 		if got := media.Extension(typ); got != want {

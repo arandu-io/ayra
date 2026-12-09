@@ -336,7 +336,7 @@ func Extension(typ string) string {
 		return ".gif"
 	case "application/pdf":
 		return ".pdf"
-	case "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/aac":
+	case "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/aac", "audio/mp4a-latm":
 		return ".m4a"
 	case "audio/ogg", "application/ogg":
 		return ".ogg"
