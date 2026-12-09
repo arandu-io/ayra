@@ -58,6 +58,28 @@
   when it starts: a chat bubble or another application's floating window over this one no longer
   closes it. A camera started again while the old preview's view is still going away no longer
   takes that view's surface (it failed with "Broken pipe" on the way back from the background).
+- `media`: the platform's own pickers, viewer and player. `media.PickImage` (the photo picker),
+  `media.TakePhoto` (the camera application) and `media.PickDocument` (the document picker, on the
+  types asked, refusing a file over `DocumentOptions.MaxBytes` with `ErrTooLarge`) hand a
+  `media.File` (name, type, bytes) to a function, once, or `ErrCanceled`; a picture comes upright,
+  its longer side at most `ImageOptions.MaxSide` (1600) and as a JPEG of `ImageOptions.Quality`
+  (80). One picker at a time (`ErrBusy`). `media.Open` shows a file in the application the
+  person uses for its type (`ErrNoApp` when none), and `media.Play`, `Pause`, `Seek`, `Stop` and
+  `Current` play one sound at a time with its position. No permission is added. On Android a
+  transparent activity of the package starts each picker for its result (the application's
+  activity is a single instance, whose results the system cancels) and a content provider of the
+  package, not exported, lends the camera application the photo's file and the viewer the
+  document; `MediaPlayer` plays. On iOS `PHPickerViewController`, `UIImagePickerController`,
+  `UIDocumentPickerViewController`, `QLPreviewController` and `AVAudioPlayer` (built, not yet run
+  on a device). Elsewhere every call answers `ErrUnsupported`.
+- `recorder`: a voice message from the microphone. `recorder.Start` records AAC in MPEG-4
+  (`audio/mp4`), asking for the microphone at the first call (`ErrAsking`, then
+  `ErrPermissionDenied` if refused); `recorder.Current` says the state, how long it ran and the
+  level from 0 to 1; `recorder.Stop` hands the file and its length (`ErrTooShort` under a second)
+  and `recorder.Cancel` throws it away. A recording stops by itself at `Options.MaxDuration`
+  (five minutes) as `Finished`. Android: `MediaRecorder`, and the import adds `RECORD_AUDIO`; iOS:
+  `AVAudioRecorder` (built, not yet run on a device), with `NSMicrophoneUsageDescription` in the
+  application's `Info.plist`. Elsewhere `ErrUnsupported`.
 - `thermal`: `thermal.Current` reads how hot the device runs (`Nominal` to `Critical`, or
   `Unknown`): Android's `PowerManager.getCurrentThermalStatus` from Android 10, iOS's
   `NSProcessInfo.thermalState` (built, not yet run on a device).

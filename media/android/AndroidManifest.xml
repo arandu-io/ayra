@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+	<application>
+		<activity android:name="io.arandu.ayra.media.AyraMediaActivity"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar"
+			android:configChanges="screenSize|screenLayout|smallestScreenSize|orientation|keyboardHidden|uiMode"
+			android:excludeFromRecents="true"
+			android:exported="false"/>
+		<provider android:name="io.arandu.ayra.media.AyraMediaProvider"
+			android:authorities="${applicationId}.ayra.media"
+			android:exported="false"
+			android:grantUriPermissions="true"/>
+	</application>
+</manifest>
