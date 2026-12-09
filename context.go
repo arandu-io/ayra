@@ -113,6 +113,18 @@ type Overlay struct {
 	// is down. It is part of what Safe leaves out at the bottom.
 	Keyboard int
 
+	// Transparent is set by a screen, during the frame it draws, to show a
+	// native view behind the window -- the camera's preview
+	// (camera.Config.Preview). The window then leaves this frame unfilled:
+	// neither the palette's background under the screen nor the strips under
+	// the system bars are painted, and the bars turn transparent from the
+	// next frame. The screen paints its own grounds where it needs them, and
+	// lays its controls out in Safe, so they clear the bars and the keyboard,
+	// while what lines up with the native view is placed from Window. It is
+	// false again at the start of every frame, so a screen that stops asking
+	// gets its ground back.
+	Transparent bool
+
 	calls []op.CallOp
 }
 

@@ -30,8 +30,12 @@
   lens's video stabilisation; focus stays continuous. `camera.Cover(picture, view)` gives the
   scale and offset the preview uses, so a box found in a picture is drawn over what is seen.
 - `shell`: `Config.Transparent` leaves the window clear for a native view behind it (the camera's
-  preview): no background fill and transparent system bars. The context stays the safe area and
-  `Overlay.Window` the whole window. Underneath, the Android view (`AyraView.setTranslucent`)
+  preview): no background fill and transparent system bars. An application with one camera screen
+  among others sets `ayra.Overlay.Transparent` on the frames that screen draws instead: the shell
+  records the screen before it fills the window, so the request holds in the same frame, and the
+  bars follow from the next one. The context stays the safe area (controls clear the bars and the
+  keyboard) and `Overlay.Window` is the whole window, so `Window.Min` and `Window.Max - Safe.Max`
+  are the insets. Underneath, the Android view (`AyraView.setTranslucent`)
   becomes translucent and sits over sibling surfaces, its EGL surface always has an alpha channel,
   and a translucent window is cleared to transparent instead of white.
 - `widget`: `Input.Focus` (and `Masked.Focus`) gives a field the keyboard and raises the

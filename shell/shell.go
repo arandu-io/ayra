@@ -51,7 +51,9 @@ type Config struct {
 	// the platform shows under the window -- the camera's own preview, which
 	// camera.Config.Preview places there -- shows through wherever the screen
 	// paints nothing. The screen paints its own grounds, under its cards and
-	// text. Elsewhere the window clears to white as before.
+	// text. An application with one camera screen among others leaves it
+	// false and sets [ayra.Overlay.Transparent] on the frames that screen
+	// draws.
 	Transparent bool
 
 	// Scheme is the palette to open with. With Mode [theme.System] it is the one
@@ -248,7 +250,10 @@ func loop(window host, cfg Config, shaper *text.Shaper, screen Screen) error {
 	// ground and light on a dark one. They are set when a palette is first
 	// drawn and again whenever it changes, and only then: an option sent every
 	// frame is a configure call every frame.
-	var barsFor *theme.Scheme
+	var barsFor *bars
+	// cleared is whether the last frame's screen asked for a transparent
+	// window, which the bars follow from the next frame.
+	var cleared bool
 
 	// A change of scheme is asked for during a frame and applied at the start of
 	// the next, so that one frame is never drawn half in each palette.
@@ -277,22 +282,19 @@ func loop(window host, cfg Config, shaper *text.Shaper, screen Screen) error {
 			if state.scheme != palette.Scheme {
 				palette = cfg.theme(state.scheme)
 			}
-			if barsFor == nil || *barsFor != palette.Scheme {
-				scheme := palette.Scheme
-				barsFor = &scheme
-				bars := palette.Colours.Background
-				if cfg.Transparent {
+			clear := cfg.Transparent || cleared
+			if barsFor == nil || barsFor.scheme != palette.Scheme || barsFor.clear != clear {
+				barsFor = &bars{scheme: palette.Scheme, clear: clear}
+				ground := palette.Colours.Background
+				if clear {
 					// Light icons over the picture, which is mostly dark at
 					// the edges.
-					bars = color.NRGBA{}
+					ground = color.NRGBA{}
 				}
-				window.Option(app.StatusColor(bars), app.NavigationColor(bars))
+				window.Option(app.StatusColor(ground), app.NavigationColor(ground))
 			}
 			gtx := app.NewContext(&ops, e)
 			gtx.MouseDragScrolls = cfg.MouseDragScrolls
-			if !cfg.Transparent {
-				paintBehindBars(gtx.Ops, e, palette.Colours.Background)
-			}
 			overlay := &ayra.Overlay{
 				Window: image.Rect(
 					-e.Metric.Dp(e.Insets.Left), -e.Metric.Dp(e.Insets.Top),
@@ -318,21 +320,33 @@ func loop(window host, cfg Config, shaper *text.Shaper, screen Screen) error {
 				},
 			}
 
-			// The window is filled before the screen draws, and it is filled
-			// here rather than left to the screen. A screen that forgot would
-			// get whatever the platform left in the buffer -- which is white
-			// on most of them, so the dark scheme would draw its light text on
-			// a light ground and be a screen nobody can read. Every screen
-			// would have to remember, and one of them would not.
-			if !cfg.Transparent {
+			// The window is filled under the screen, and it is filled here
+			// rather than left to the screen. A screen that forgot would get
+			// whatever the platform left in the buffer -- which is white on
+			// most of them, so the dark scheme would draw its light text on a
+			// light ground and be a screen nobody can read. Every screen would
+			// have to remember, and one of them would not. The screen is
+			// recorded first, so that one showing a native view behind the
+			// window can ask, in the frame it draws, for no fill.
+			recording := op.Record(gtx.Ops)
+			screen(c)
+			drawn := recording.Stop()
+			cleared = overlay.Transparent
+			if !cfg.Transparent && !overlay.Transparent {
+				paintBehindBars(gtx.Ops, e, palette.Colours.Background)
 				c.Fill(palette.Colours.Background)
 			}
-
-			screen(c)
+			drawn.Add(gtx.Ops)
 			overlay.Flush(gtx.Ops)
 			e.Frame(gtx.Ops)
 		}
 	}
+}
+
+// bars is what the system bars were last set for.
+type bars struct {
+	scheme theme.Scheme
+	clear  bool
 }
 
 // paintBehindBars paints the whole window, the strips under the system bars

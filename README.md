@@ -411,7 +411,10 @@ func main() {
 ```
 
 - `Config.Transparent` on the shell leaves the window clear: no background
-  fill, and the system bars drawn transparent over the preview. The context
+  fill, and the system bars drawn transparent over the preview. An
+  application whose camera is one screen among others leaves it false and sets
+  `c.Overlay.Transparent = true` while that screen draws; the other screens
+  keep their ground. The context
   stays the safe area, so controls laid out the usual way avoid the bars;
   `c.Overlay.Window` is the whole window in the context's coordinates, for
   what has to line up with the preview.
