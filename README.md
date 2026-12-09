@@ -240,6 +240,86 @@ What each needs from the platform, and what it costs:
   of a message or a picture. The server decides what a device is sent and what it
   may watch.
 
+## Pictures, documents and voice messages
+
+`media` brings a file in through the platform's own screens and shows or
+plays one the application received; `recorder` records a voice message. It is
+what a messenger's paper clip and microphone need, with no permission asked for
+the pickers: the gallery and the file picker hand over only what the person
+chose, and the photo is taken by the camera application.
+
+```go
+package main
+
+import (
+	"errors"
+	"log"
+
+	"github.com/arandu-io/ayra/media"
+	"github.com/arandu-io/ayra/recorder"
+)
+
+func main() {
+	if !media.Supported() {
+		return // a desktop build hides the clip and the microphone
+	}
+	// A picture, made ready to send: upright, its longer side at most 1600
+	// pixels, a JPEG of quality 80. done runs once, on a goroutine of its own.
+	_ = media.PickImage(media.ImageOptions{}, func(f media.File, err error) {
+		if errors.Is(err, media.ErrCanceled) {
+			return
+		}
+		log.Printf("%s, %s, %d bytes", f.Name, f.Type, len(f.Data))
+	})
+	_ = media.PickDocument(media.DocumentOptions{
+		Types:    []string{"application/pdf", "image/jpeg", "image/png"},
+		MaxBytes: 20 << 20, // a larger one answers media.ErrTooLarge unread
+	}, func(media.File, error) {})
+
+	// Hold to record, let go to send.
+	switch err := recorder.Start(recorder.Options{}); {
+	case errors.Is(err, recorder.ErrAsking):
+		return // the system asks for the microphone; the next press records
+	case err != nil:
+		return
+	}
+	status := recorder.Current() // every frame: Elapsed, and Level from 0 to 1
+	_ = status
+	voice, length, err := recorder.Stop() // "audio.m4a", "audio/mp4"
+	if err != nil {
+		return // recorder.ErrTooShort under a second
+	}
+	log.Printf("%s of voice", length)
+
+	// One sound at a time, named by a key; Current says how far it went.
+	_ = media.Play("message-1", voice)
+	_ = media.Current().Progress()
+	_ = media.Open(media.File{Name: "contrato.pdf", Type: "application/pdf", Data: []byte("%PDF-1.7")})
+}
+```
+
+- **Android** starts each picker from a transparent activity of the package's
+  own (`io.arandu.ayra.media.AyraMediaActivity`), because the system cancels
+  the results of what a single-instance activity starts: the photo picker
+  (`ACTION_PICK_IMAGES`, from Android 13; `ACTION_GET_CONTENT` before), the
+  camera application (`ACTION_IMAGE_CAPTURE`, writing into a file the package's
+  provider lends it) and the document picker (`ACTION_OPEN_DOCUMENT`). A
+  picture is subsampled while decoded, turned by its EXIF orientation and
+  scaled with `Bitmap.compress`. `Open` lends the file to the viewer through the
+  same provider (`ACTION_VIEW`, read only); the player is `MediaPlayer`. An
+  application that declares the camera permission for itself has the
+  permission asked before the camera application opens, as the system
+  requires. `recorder` is `MediaRecorder` (AAC in MPEG-4, 44.1 kHz, 64 kbit/s,
+  mono) and its import adds `RECORD_AUDIO`, asked at the first `Start`.
+- **iOS** presents `PHPickerViewController`, `UIImagePickerController` with
+  the camera, `UIDocumentPickerViewController` and `QLPreviewController`; the
+  player is `AVAudioPlayer` (it does not play Ogg or WebM) and the recorder
+  `AVAudioRecorder`. The application's `Info.plist` needs
+  `NSCameraUsageDescription` and `NSMicrophoneUsageDescription`. It compiles
+  and is not yet tested on a device.
+- **Other targets** answer `media.ErrUnsupported` and
+  `recorder.ErrUnsupported`.
+
 ## Install
 
 ```sh
