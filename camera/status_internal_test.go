@@ -55,3 +55,12 @@ func TestHandlersAreReplacedAndCalled(t *testing.T) {
 		t.Errorf("frames=%d states=%d, want one each", frames, states)
 	}
 }
+
+// A control the lens lacks reaches the application as a sentinel too.
+func TestTheCodesOfTheControlsBecomeTheSentinels(t *testing.T) {
+	for code, want := range map[string]error{"no_exposure": ErrNoExposure, "no_monochrome": ErrNoMonochrome, "no_torch": ErrNoTorch} {
+		if err := errorOf(code); !errors.Is(err, want) {
+			t.Errorf("errorOf(%q) = %v, want %v", code, err, want)
+		}
+	}
+}

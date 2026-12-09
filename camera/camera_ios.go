@@ -41,8 +41,32 @@ func start(cfg Config) error {
 		stabilize = 1
 	}
 	C.ayra_camera_start(C.int(cfg.Width), C.int(cfg.Height), C.int(cfg.Facing),
-		C.int(preview), C.int(cfg.FrameRate), C.int(stabilize))
+		C.int(preview), C.int(cfg.FrameRate), C.int(stabilize),
+		C.int(milli(cfg.Zoom)), C.int(milli(cfg.ExposureBias)))
+	// Config.Monochrome is not drawn here: Status.Monochrome is false on iOS
+	// (see setMonochrome).
 	return nil
+}
+
+func setZoom(ratio float64) error {
+	return errorOf(code(C.ayra_camera_zoom(C.int(milli(ratio)))))
+}
+
+func setExposure(ev float64) error {
+	return errorOf(code(C.ayra_camera_exposure(C.int(milli(ev)))))
+}
+
+// setMonochrome answers ErrNoMonochrome: AVCaptureVideoPreviewLayer takes no
+// Core Image filter on iOS, and the reader's pictures must keep their colour,
+// so the session's own black and white is not an option either.
+func setMonochrome(bool) error { return ErrNoMonochrome }
+
+// milli is a value in thousandths, rounded.
+func milli(v float64) int {
+	if v < 0 {
+		return -int(-v*1000 + 0.5)
+	}
+	return int(v*1000 + 0.5)
 }
 
 func stop() { C.ayra_camera_stop() }
@@ -80,6 +104,8 @@ func ayraCameraFrame(y unsafe.Pointer, yLen C.int, uv unsafe.Pointer, uvLen C.in
 }
 
 //export ayraCameraStatus
-func ayraCameraStatus(state, facing, width, height, torch C.int, code, detail *C.char) {
-	hub.status(statusOf(State(state), Facing(facing), int(width), int(height), torch != 0, C.GoString(code), C.GoString(detail)))
+func ayraCameraStatus(state, facing, width, height, torch, maxZoom, exposure C.int, code, detail *C.char) {
+	s := statusOf(State(state), Facing(facing), int(width), int(height), torch != 0, C.GoString(code), C.GoString(detail))
+	s.MaxZoom, s.Exposure = float64(maxZoom)/1000, exposure != 0
+	hub.status(s)
 }

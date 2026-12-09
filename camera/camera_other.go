@@ -14,3 +14,7 @@ func start(Config) error     { return ErrUnsupported }
 func stop()                  {}
 func setFacing(Facing) error { return ErrUnsupported }
 func setTorch(bool) error    { return ErrUnsupported }
+
+func setZoom(float64) error     { return ErrUnsupported }
+func setExposure(float64) error { return ErrUnsupported }
+func setMonochrome(bool) error  { return ErrUnsupported }

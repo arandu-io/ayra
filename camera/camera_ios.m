@@ -23,6 +23,7 @@ static void *const queueKey = (void *)&queueKey;
 @property(nonatomic, strong) AVCaptureDevice *device;
 @property(nonatomic, strong) AVCaptureConnection *connection;
 @property(nonatomic) int width, height, facing, fps;
+@property(nonatomic) float zoom, ev; // asked for, kept across reopenings
 @property(nonatomic) BOOL wanted, torch, observing, preview, stabilization;
 @property(nonatomic, strong) AVCaptureVideoPreviewLayer *previewLayer; // main thread only
 @property(nonatomic) AVCaptureVideoOrientation orientation;
@@ -53,14 +54,17 @@ static void *const queueKey = (void *)&queueKey;
 }
 
 - (void)report:(int)state code:(const char *)code detail:(NSString *)detail {
-	int width = 0, height = 0;
+	int width = 0, height = 0, zoom = 0;
 	if (state == AYRA_RUNNING && self.device != nil) {
 		CMVideoDimensions d = CMVideoFormatDescriptionGetDimensions(self.device.activeFormat.formatDescription);
 		width = d.width;
 		height = d.height;
+		zoom = (int)lround([self maxZoom] * 1000);
 	}
 	int torch = self.device != nil && self.device.hasTorch;
-	ayraCameraStatus(state, self.facing, width, height, torch, (char *)(code ? code : ""), (char *)(detail ? detail.UTF8String : ""));
+	int exposure = self.device != nil && self.device.maxExposureTargetBias > self.device.minExposureTargetBias;
+	ayraCameraStatus(state, self.facing, width, height, torch, zoom, exposure,
+		(char *)(code ? code : ""), (char *)(detail ? detail.UTF8String : ""));
 }
 
 - (void)observe {
@@ -289,6 +293,7 @@ __attribute__((weak)) extern void ayra_window_set_translucent(int on);
 	if (self.torch) {
 		[self light:YES];
 	}
+	[self controls];
 	[self report:AYRA_RUNNING code:"" detail:nil];
 }
 
@@ -297,6 +302,37 @@ __attribute__((weak)) extern void ayra_window_set_translucent(int on);
 	self.session = nil;
 	self.device = nil;
 	self.connection = nil;
+}
+
+// maxZoom is the largest zoom offered: the format's digital zoom, held to
+// what a plate still reads at.
+- (CGFloat)maxZoom {
+	if (self.device == nil) {
+		return 1;
+	}
+	return MAX(1, self.device.activeFormat.videoMaxZoomFactor);
+}
+
+// controls applies the zoom and the exposure asked for. Camera's queue.
+- (const char *)controls {
+	AVCaptureDevice *device = self.device;
+	if (device == nil) {
+		return NULL; // applied when the camera opens
+	}
+	NSError *error = nil;
+	if (![device lockForConfiguration:&error]) {
+		return "controls_failed";
+	}
+	device.videoZoomFactor = MAX(1, MIN(self.zoom, [self maxZoom]));
+	const char *answer = NULL;
+	if (device.maxExposureTargetBias > device.minExposureTargetBias) {
+		float ev = MAX(device.minExposureTargetBias, MIN(device.maxExposureTargetBias, self.ev));
+		[device setExposureTargetBias:ev completionHandler:nil];
+	} else if (self.ev != 0) {
+		answer = "no_exposure";
+	}
+	[device unlockForConfiguration];
+	return answer;
 }
 
 - (const char *)light:(BOOL)on {
@@ -342,9 +378,11 @@ __attribute__((weak)) extern void ayra_window_set_translucent(int on);
 
 @end
 
-void ayra_camera_start(int width, int height, int facing, int preview, int fps, int stabilization) {
+void ayra_camera_start(int width, int height, int facing, int preview, int fps, int stabilization, int zoomMilli, int evMilli) {
 	AyraCamera *c = [AyraCamera shared];
 	dispatch_async(c.queue, ^{
+		c.zoom = MAX(1, zoomMilli / 1000.0f);
+		c.ev = evMilli / 1000.0f;
 		BOOL reopen = c.session != nil && (c.width != width || c.height != height || c.facing != facing
 			|| c.preview != (preview != 0) || c.fps != fps || c.stabilization != (stabilization != 0));
 		c.width = width;
@@ -356,6 +394,8 @@ void ayra_camera_start(int width, int height, int facing, int preview, int fps, 
 		c.wanted = YES;
 		if (reopen) {
 			[c close];
+		} else {
+			[c controls];
 		}
 		[c begin];
 	});
@@ -404,6 +444,34 @@ const char *ayra_camera_torch(int on) {
 		}
 		c.torch = on != 0;
 		answer = [c light:on != 0];
+	}];
+	return answer;
+}
+
+const char *ayra_camera_zoom(int milli) {
+	AyraCamera *c = [AyraCamera shared];
+	__block const char *answer = NULL;
+	[c sync:^{
+		if (!c.wanted) {
+			answer = "not_running";
+			return;
+		}
+		c.zoom = MAX(1, milli / 1000.0f);
+		answer = [c controls];
+	}];
+	return answer;
+}
+
+const char *ayra_camera_exposure(int milli) {
+	AyraCamera *c = [AyraCamera shared];
+	__block const char *answer = NULL;
+	[c sync:^{
+		if (!c.wanted) {
+			answer = "not_running";
+			return;
+		}
+		c.ev = milli / 1000.0f;
+		answer = [c controls];
 	}];
 	return answer;
 }

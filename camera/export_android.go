@@ -27,7 +27,9 @@ func Java_io_arandu_ayra_camera_AyraCamera_onFrame(env, class, y, u, v uintptr, 
 }
 
 //export Java_io_arandu_ayra_camera_AyraCamera_onStatus
-func Java_io_arandu_ayra_camera_AyraCamera_onStatus(env, class uintptr, state, facing, width, height int32, torch uint8, code, detail uintptr) {
+func Java_io_arandu_ayra_camera_AyraCamera_onStatus(env, class uintptr, state, facing, width, height int32, torch uint8, maxZoom int32, exposure, mono uint8, code, detail uintptr) {
 	e := jni.EnvOf(env)
-	hub.status(statusOf(State(state), Facing(facing), int(width), int(height), torch != 0, e.GoString(code), e.GoString(detail)))
+	s := statusOf(State(state), Facing(facing), int(width), int(height), torch != 0, e.GoString(code), e.GoString(detail))
+	s.MaxZoom, s.Exposure, s.Monochrome = float64(maxZoom)/1000, exposure != 0, mono != 0
+	hub.status(s)
 }

@@ -3,6 +3,7 @@ package camera_test
 import (
 	"errors"
 	"image"
+	"math"
 	"runtime"
 	"testing"
 
@@ -28,6 +29,15 @@ func TestSupportedIsWhatStartCanDo(t *testing.T) {
 	if err := camera.SetFacing(camera.Front); !errors.Is(err, camera.ErrUnsupported) {
 		t.Errorf("SetFacing = %v, want ErrUnsupported", err)
 	}
+	if err := camera.SetZoom(2); !errors.Is(err, camera.ErrUnsupported) {
+		t.Errorf("SetZoom = %v, want ErrUnsupported", err)
+	}
+	if err := camera.SetExposureBias(-1); !errors.Is(err, camera.ErrUnsupported) {
+		t.Errorf("SetExposureBias = %v, want ErrUnsupported", err)
+	}
+	if err := camera.SetMonochrome(true); !errors.Is(err, camera.ErrUnsupported) {
+		t.Errorf("SetMonochrome = %v, want ErrUnsupported", err)
+	}
 	camera.Stop() // does nothing, and does not panic
 }
 
@@ -40,6 +50,11 @@ func TestStartRefusesAConfigurationItCannotUse(t *testing.T) {
 		{Facing: camera.Facing(7), OnFrame: func(camera.Frame) {}},
 		{FrameRate: -1, OnFrame: func(camera.Frame) {}},
 		{FrameRate: 241, OnFrame: func(camera.Frame) {}},
+		// Below 1 would move to another lens; a zoom is a number of times.
+		{Zoom: 0.5, OnFrame: func(camera.Frame) {}},
+		{Zoom: math.NaN(), OnFrame: func(camera.Frame) {}},
+		{ExposureBias: 20, OnFrame: func(camera.Frame) {}},
+		{ExposureBias: math.Inf(-1), OnFrame: func(camera.Frame) {}},
 	}
 	for _, cfg := range bad {
 		if err := camera.Start(cfg); err == nil || errors.Is(err, camera.ErrUnsupported) {
@@ -48,6 +63,14 @@ func TestStartRefusesAConfigurationItCannotUse(t *testing.T) {
 	}
 	if err := camera.SetFacing(camera.Facing(7)); err == nil || errors.Is(err, camera.ErrUnsupported) {
 		t.Errorf("SetFacing(7) = %v, want a refusal", err)
+	}
+	for _, z := range []float64{0, 0.9, math.Inf(1)} {
+		if err := camera.SetZoom(z); err == nil || errors.Is(err, camera.ErrUnsupported) {
+			t.Errorf("SetZoom(%v) = %v, want a refusal", z, err)
+		}
+	}
+	if err := camera.SetExposureBias(math.NaN()); err == nil || errors.Is(err, camera.ErrUnsupported) {
+		t.Errorf("SetExposureBias(NaN) = %v, want a refusal", err)
 	}
 }
 

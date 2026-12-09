@@ -45,6 +45,22 @@
   keeps the request until it is enabled.
 - `widget`: `OneTimeCode.Focus` gives the row of squares the keyboard without a tap, as
   `Input.Focus` does, so the screen that asks for a code opens ready to type it.
+- `camera`: zoom, exposure and a black and white preview. `camera.SetZoom` (from 1 to
+  `Status.MaxZoom`; Android `CONTROL_ZOOM_RATIO` from Android 11 and the sensor's crop before,
+  iOS `videoZoomFactor`) crops the sensor for every output, so the reader sees what the preview
+  shows. `camera.SetExposureBias` sets the compensation in EV, held to the lens's range
+  (`ErrNoExposure`, `Status.Exposure`). `camera.SetMonochrome` draws the preview without colour
+  and leaves the reader's pictures as they were: on Android the preview becomes a
+  `GLSurfaceView` that draws each picture through a luma shader, turned for the display's
+  rotation (half turns included); iOS answers `ErrNoMonochrome`.
+  `Config.Zoom`, `Config.ExposureBias` and `Config.Monochrome` open with them.
+- `camera`: the camera is released when the activity stops, not when it pauses, and opens again
+  when it starts: a chat bubble or another application's floating window over this one no longer
+  closes it. A camera started again while the old preview's view is still going away no longer
+  takes that view's surface (it failed with "Broken pipe" on the way back from the background).
+- `thermal`: `thermal.Current` reads how hot the device runs (`Nominal` to `Critical`, or
+  `Unknown`): Android's `PowerManager.getCurrentThermalStatus` from Android 10, iOS's
+  `NSProcessInfo.thermalState` (built, not yet run on a device).
 - `appsettings`: `appsettings.Open` shows the application's own page in the system's settings,
   where a refused permission is turned back on: Android's
   `Settings.ACTION_APPLICATION_DETAILS_SETTINGS` for the package, from the current activity;

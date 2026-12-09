@@ -1,7 +1,7 @@
 // Package camera is the device's own camera, live: the newest picture as the
 // planes of a 4:2:0 image, handed to the application by pointer, with the
-// permission, the lens, the torch and the application's trips to the
-// background handled here.
+// permission, the lens, the torch, the zoom, the exposure and the
+// application's trips to the background handled here.
 //
 // It is for an application that reads the pictures -- a plate, a code, a
 // document -- rather than one that records them. A picture is lent, never
@@ -59,8 +59,11 @@ const (
 	Opening
 	// Running is pictures arriving.
 	Running
-	// Paused is the application in the background: the camera is released
-	// and opens again, by itself, when the application returns.
+	// Paused is the application out of sight: the camera is released and
+	// opens again, by itself, when the application returns. A window of
+	// another application floating over this one (a chat bubble, a
+	// picture-in-picture video) does not pause it: only the application
+	// being hidden does.
 	Paused
 	// Failed is a camera that cannot be used; Status.Err says why.
 	Failed
@@ -94,6 +97,15 @@ type Status struct {
 	Width, Height int
 	// Torch is whether the lens in use has a torch [SetTorch] can light.
 	Torch bool
+	// MaxZoom is the largest zoom [SetZoom] takes on the lens in use, 1 when
+	// it has none. Zero before the camera is Running.
+	MaxZoom float64
+	// Exposure is whether the lens takes an exposure compensation
+	// ([SetExposureBias]).
+	Exposure bool
+	// Monochrome is whether the preview can be shown in black and white
+	// ([SetMonochrome]).
+	Monochrome bool
 	// Err is why the camera Failed: ErrPermissionDenied, ErrNoCamera, or the
 	// platform's own reason. Nil in every other state.
 	Err error
@@ -152,6 +164,21 @@ type Config struct {
 	// Stabilization turns on the camera's video stabilization, where the lens
 	// has it. It steadies a picture held by hand.
 	Stabilization bool
+	// Zoom is the zoom to open with: 1 (or zero) is none, 2 shows half the
+	// width. It is limited to what the lens takes (Status.MaxZoom) and is never
+	// below 1, which is the lens's own field. The zoom crops the sensor, so
+	// the preview and the pictures OnFrame gets show the same field, and
+	// [Cover] still maps one onto the other.
+	Zoom float64
+	// ExposureBias is the exposure compensation to open with, in EV:
+	// negative darkens the scene, so a headlight or a reflective plate does
+	// not burn out at night. It is limited to what the lens takes, and
+	// ignored by a lens without compensation (Status.Exposure).
+	ExposureBias float64
+	// Monochrome shows the preview in black and white. Only the picture the
+	// person sees changes: the pictures OnFrame gets keep their colour, so a
+	// reader reads exactly what it read before. It needs Preview.
+	Monochrome bool
 	// OnFrame is called on the camera's thread for each picture, with the
 	// picture lent for the length of the call. It has to be short: a handler
 	// busy with the last picture returns at once, and this one is dropped.
@@ -175,6 +202,12 @@ var (
 	ErrNoTorch = errors.New("camera: this lens has no torch")
 	// ErrNotRunning is a lens change or a torch asked of a camera not started.
 	ErrNotRunning = errors.New("camera: not started")
+	// ErrNoExposure is an exposure compensation asked of a lens that takes
+	// none, which Status.Exposure says beforehand.
+	ErrNoExposure = errors.New("camera: this lens has no exposure compensation")
+	// ErrNoMonochrome is a black and white preview asked where the platform
+	// half cannot draw one, which Status.Monochrome says beforehand.
+	ErrNoMonochrome = errors.New("camera: this platform cannot show the preview in black and white")
 )
 
 // DefaultWidth and DefaultHeight are the size of Config's zero value.
@@ -207,6 +240,13 @@ func Start(cfg Config) error {
 	if cfg.FrameRate < 0 || cfg.FrameRate > 240 {
 		return fmt.Errorf("camera: a frame rate of %d", cfg.FrameRate)
 	}
+	if err := checkZoom(cfg.Zoom, true); err != nil {
+		return err
+	}
+	if err := checkExposure(cfg.ExposureBias); err != nil {
+		return err
+	}
+	cfg.Zoom = max(cfg.Zoom, 1)
 	if !supported {
 		return ErrUnsupported
 	}
@@ -241,6 +281,65 @@ func SetTorch(on bool) error {
 		return ErrUnsupported
 	}
 	return setTorch(on)
+}
+
+// SetZoom changes the zoom of the lens in use, at once and without closing
+// the camera: 1 is none, 2 shows half the width. A zoom beyond what the lens
+// takes is held at Status.MaxZoom. The zoom crops the sensor, so the pictures
+// OnFrame gets show what the preview shows.
+func SetZoom(ratio float64) error {
+	if err := checkZoom(ratio, false); err != nil {
+		return err
+	}
+	if !supported {
+		return ErrUnsupported
+	}
+	return setZoom(ratio)
+}
+
+// SetExposureBias changes the exposure compensation, in EV, at once: negative
+// darkens, 0 is the camera's own exposure. It is held within what the lens
+// takes, and answers ErrNoExposure for a lens without compensation.
+func SetExposureBias(ev float64) error {
+	if err := checkExposure(ev); err != nil {
+		return err
+	}
+	if !supported {
+		return ErrUnsupported
+	}
+	return setExposure(ev)
+}
+
+// SetMonochrome shows the preview in black and white, or in colour again.
+// Only the preview changes; the pictures OnFrame gets keep their colour. On
+// Android the preview's surface is exchanged, so the video blinks once; it
+// answers ErrNoMonochrome where the platform cannot draw it.
+func SetMonochrome(on bool) error {
+	if !supported {
+		return ErrUnsupported
+	}
+	return setMonochrome(on)
+}
+
+// checkZoom refuses a zoom that is not a number of times: below 1, or not
+// finite. Zero is allowed in a Config, where it means none.
+func checkZoom(z float64, zeroIsNone bool) error {
+	if zeroIsNone && z == 0 {
+		return nil
+	}
+	if !(z >= 1 && z <= 1000) {
+		return fmt.Errorf("camera: a zoom of %v", z)
+	}
+	return nil
+}
+
+// checkExposure refuses a compensation no camera has: beyond 10 EV either
+// way, or not finite.
+func checkExposure(ev float64) error {
+	if !(ev >= -10 && ev <= 10) {
+		return fmt.Errorf("camera: an exposure compensation of %v EV", ev)
+	}
+	return nil
 }
 
 // hub holds the application's handlers. There is one camera per process, as
@@ -309,6 +408,10 @@ func errorOf(code string) error {
 		return ErrNotRunning
 	case "no_camera":
 		return ErrNoCamera
+	case "no_exposure":
+		return ErrNoExposure
+	case "no_monochrome":
+		return ErrNoMonochrome
 	}
 	return errors.New("camera: " + code)
 }

@@ -327,9 +327,12 @@ func main() {
   directory and the camera permission is written into the manifest by the same
   import. The permission is asked once per `Start`: a refusal is reported as
   `camera.ErrPermissionDenied` and not asked again in a loop. The camera is
-  released when the activity pauses and opens again, by itself, when it
-  resumes (`camera.Paused`). `Frame.Rotation` says how far to turn the picture
-  to stand upright.
+  released when the activity stops -- the application hidden -- and opens
+  again, by itself, when it starts (`camera.Paused`). A pause alone keeps it
+  running: another application's window floating over this one (a chat
+  bubble, a picture-in-picture video) pauses the activity but the person still
+  sees the camera. `Frame.Rotation` says how far to turn the picture to stand
+  upright.
 - **iOS** is an `AVCaptureSession` with a video data output of bi-planar 4:2:0
   (NV12) that drops late pictures; the connection turns them upright, so
   `Frame.Rotation` is 0. The application's `Info.plist` needs
@@ -342,6 +345,19 @@ func main() {
   wants. `camera.SetFacing` changes the lens and `camera.SetTorch` lights the
   torch (`camera.ErrNoTorch` on a lens without one; `Status.Torch` says so
   first).
+- `camera.SetZoom` zooms at once, from 1 (the lens's own field; never below,
+  which would move to an ultra-wide lens) up to `Status.MaxZoom`; it crops the
+  sensor, so the reader's pictures show what the preview shows and
+  `camera.Cover` still places a box on it. `camera.SetExposureBias` sets the
+  exposure compensation in EV, held to what the lens takes
+  (`camera.ErrNoExposure` without one; `Status.Exposure` says so first): -1
+  keeps a headlight or a reflective plate from burning out at night.
+  `camera.SetMonochrome` shows the preview in black and white and leaves the
+  reader's pictures in colour (Android: a `GLSurfaceView` that draws each
+  picture without its colour, in place of the `SurfaceView` and behind Ayra's
+  view as it was, so the video blinks once; iOS answers
+  `camera.ErrNoMonochrome`). `Config.Zoom`, `Config.ExposureBias` and
+  `Config.Monochrome` open the camera with them.
 
 ### The native preview
 
@@ -492,6 +508,16 @@ func main() {
 - **iOS** opens `UIApplication.openSettingsURLString`; it compiles and is not
   yet tested on a device.
 - **Other targets** answer `appsettings.ErrUnsupported`.
+
+## How hot the device runs
+
+`thermal.Current()` says how hot the device is running -- `Nominal`, `Light`,
+`Moderate`, `Severe`, `Critical`, or `Unknown` where the platform does not say
+-- so work that runs without pause (a camera read picture after picture) can
+ease off before the system throttles it. Android reads PowerManager's thermal
+status (Android 10 and later, through `io.arandu.ayra.thermal.AyraThermal`);
+iOS the process's `thermalState` (built, not yet run on a device). A read is a
+call across the bridge, fine every few seconds.
 
 ## Secrets on the device
 

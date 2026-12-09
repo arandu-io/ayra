@@ -6,6 +6,7 @@ import android.app.Application;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.ImageFormat;
+import android.graphics.Rect;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
@@ -22,6 +23,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.util.Range;
+import android.util.Rational;
 import android.util.Size;
 import android.view.Display;
 import android.view.Gravity;
@@ -51,8 +53,11 @@ import java.util.List;
  *
  * The permission is asked once per start: a refusal is reported, and is not
  * asked again until the application starts the camera again. The camera is
- * released when the activity pauses -- the permission dialog included -- and
- * opened again when it resumes.
+ * released when the activity stops -- the application hidden -- and opened
+ * again when it starts. A pause alone keeps it: a window of another
+ * application floating over this one (a chat bubble, a picture-in-picture
+ * video, the permission dialog) pauses the activity without hiding it, and
+ * the person still sees the camera.
  *
  * With the preview asked for, the session has a second output: a SurfaceView
  * placed first in the activity's layer, under Ayra's view, which is made
@@ -60,6 +65,13 @@ import java.util.List;
  * stream's shape and at the camera's frame rate, turned upright by the
  * compositor and scaled to cover the window; Go never sees those pictures and
  * the video does not wait for the application.
+ *
+ * A black and white preview is a MonoPreview in place of the SurfaceView: a
+ * GLSurfaceView that draws each picture without its colour. It sits behind
+ * Ayra's view as the plain preview does (a TextureView would be in the
+ * window, where Ayra's SurfaceView cuts its hole). Only the preview loses its
+ * colour: the reader's pictures keep theirs. The zoom crops the sensor for every
+ * output alike, so the reader sees the field the person sees.
  */
 public final class AyraCamera implements Ayra.PermissionListener, Application.ActivityLifecycleCallbacks {
 	/** The states Go is told about, in the order of camera.State. */
@@ -75,12 +87,15 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 	private Context app;
 	private int wantWidth = 1280, wantHeight = 720, facing = BACK;
 	private boolean wanted, listening, asking, denied, torch;
-	private boolean wantPreview, wantStabilization;
+	private boolean wantPreview, wantStabilization, wantMono;
 	private int wantFps;
+	/** The zoom and the exposure compensation asked for, kept across reopenings. */
+	private float wantZoom = 1f, wantEv = 0f;
 
 	// The preview: its view (touched on the main thread only), the surface it
 	// gives once it has the size asked for, and that size.
-	private SurfaceView previewView;
+	private View previewView;
+	private boolean previewMono;
 	private Surface previewSurface;
 	private Size previewSize;
 	private final View.OnLayoutChangeListener resized = new View.OnLayoutChangeListener() {
@@ -104,12 +119,19 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 	private boolean configuring;
 	private Range<Integer> fpsRange;
 	private boolean stabilization;
+	// What the open lens takes: its zoom (by ratio where the system has it, by
+	// cropping the sensor otherwise) and its exposure compensation.
+	private float maxZoom = 1f;
+	private boolean zoomByRatio;
+	private Rect activeArray;
+	private Range<Integer> evRange;
+	private Rational evStep;
 
 	private AyraCamera() {}
 
 	/** start asks for the camera at about width by height, on the lens facing. */
 	public static void start(Context context, int width, int height, int facing) {
-		instance.begin(context.getApplicationContext(), width, height, facing, false, 0, false);
+		instance.begin(context.getApplicationContext(), width, height, facing, false, 0, false, 1000, 0, false);
 	}
 
 	/**
@@ -119,7 +141,17 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 	 * video stabilization when stabilization is set and the lens has it.
 	 */
 	public static void start(Context context, int width, int height, int facing, boolean preview, int fps, boolean stabilization) {
-		instance.begin(context.getApplicationContext(), width, height, facing, preview, fps, stabilization);
+		instance.begin(context.getApplicationContext(), width, height, facing, preview, fps, stabilization, 1000, 0, false);
+	}
+
+	/**
+	 * start also opens with a zoom and an exposure compensation, given in
+	 * thousandths (1000 is 1x, -1000 is -1 EV), and with the preview in black
+	 * and white when mono is set.
+	 */
+	public static void start(Context context, int width, int height, int facing, boolean preview, int fps, boolean stabilization,
+			int zoomMilli, int evMilli, boolean mono) {
+		instance.begin(context.getApplicationContext(), width, height, facing, preview, fps, stabilization, zoomMilli, evMilli, mono);
 	}
 
 	/** stop releases the camera and forgets that it was wanted. */
@@ -137,18 +169,41 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 		return instance.changeTorch(on);
 	}
 
-	private void begin(Context context, int width, int height, int lens, boolean preview, int fps, boolean stabilization) {
+	/** zoom changes the zoom, in thousandths: "" when done, or the reason it was not. */
+	public static String zoom(int milli) {
+		return instance.changeZoom(milli / 1000f);
+	}
+
+	/** exposure changes the exposure compensation, in thousandths of EV. */
+	public static String exposure(int milli) {
+		return instance.changeExposure(milli / 1000f);
+	}
+
+	/** monochrome shows the preview in black and white, or in colour. */
+	public static String monochrome(boolean on) {
+		return instance.changeMono(on);
+	}
+
+	private void begin(Context context, int width, int height, int lens, boolean preview, int fps, boolean stabilization,
+			int zoomMilli, int evMilli, boolean mono) {
 		boolean reopen;
 		synchronized (lock) {
 			app = context;
 			reopen = wanted && (width != wantWidth || height != wantHeight || lens != facing
-				|| preview != wantPreview || fps != wantFps || stabilization != wantStabilization);
+				|| preview != wantPreview || fps != wantFps || stabilization != wantStabilization
+				|| (preview && mono != wantMono));
+			if (reopen && preview && mono != wantMono) {
+				previewSurface = null; // the view is exchanged, see changeMono
+			}
 			wantWidth = width;
 			wantHeight = height;
 			facing = lens;
 			wantPreview = preview;
 			wantFps = fps;
 			wantStabilization = stabilization;
+			wantMono = mono;
+			wantZoom = Math.max(1f, zoomMilli / 1000f);
+			wantEv = evMilli / 1000f;
 			wanted = true;
 			denied = false;
 			if (!listening) {
@@ -159,6 +214,8 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 		}
 		if (reopen) {
 			close();
+		} else {
+			applyControls();
 		}
 		openWhenAllowed();
 	}
@@ -168,6 +225,9 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 			wanted = false;
 			torch = false;
 			wantPreview = false;
+			// The view goes away on the main thread, later: a camera opened
+			// before then must not take its surface, which is about to end.
+			previewSurface = null;
 		}
 		close();
 		main.post(new Runnable() {
@@ -220,6 +280,93 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 		return "";
 	}
 
+	private String changeZoom(float ratio) {
+		synchronized (lock) {
+			if (!wanted) {
+				return "not_running";
+			}
+			wantZoom = Math.max(1f, ratio);
+		}
+		return applyControls();
+	}
+
+	private String changeExposure(float ev) {
+		synchronized (lock) {
+			if (!wanted) {
+				return "not_running";
+			}
+			if (camera != null && evRange == null) {
+				return "no_exposure";
+			}
+			wantEv = ev;
+		}
+		return applyControls();
+	}
+
+	private String changeMono(boolean on) {
+		boolean reopen;
+		synchronized (lock) {
+			if (!wanted) {
+				return "not_running";
+			}
+			if (on == wantMono) {
+				return "";
+			}
+			wantMono = on;
+			// The preview's view is exchanged: the session is made again with
+			// the other surface, never with the old one, which ends with its view.
+			reopen = wantPreview;
+			if (reopen) {
+				previewSurface = null;
+			}
+		}
+		if (reopen) {
+			close();
+			openWhenAllowed();
+		}
+		return "";
+	}
+
+	/**
+	 * applyControls sends the zoom, the exposure and the torch asked for to a
+	 * running session: "" when done or when there is no session yet (the next
+	 * one takes them), or the reason it failed.
+	 */
+	private String applyControls() {
+		CameraCaptureSession s;
+		CaptureRequest.Builder b;
+		synchronized (lock) {
+			s = session;
+			b = request;
+			if (s == null || b == null) {
+				return "";
+			}
+			controls(b);
+		}
+		try {
+			s.setRepeatingRequest(b.build(), null, handler);
+		} catch (CameraAccessException | IllegalStateException e) {
+			return String.valueOf(e.getMessage());
+		}
+		return "";
+	}
+
+	/** controls writes the zoom and the exposure asked for into b. Lock held. */
+	private void controls(CaptureRequest.Builder b) {
+		float z = Math.max(1f, Math.min(wantZoom, maxZoom));
+		if (zoomByRatio && Build.VERSION.SDK_INT >= 30) {
+			b.set(CaptureRequest.CONTROL_ZOOM_RATIO, z);
+		} else if (activeArray != null) {
+			int w = Math.round(activeArray.width() / z), h = Math.round(activeArray.height() / z);
+			int x = activeArray.left + (activeArray.width() - w) / 2, y = activeArray.top + (activeArray.height() - h) / 2;
+			b.set(CaptureRequest.SCALER_CROP_REGION, new Rect(x, y, x + w, y + h));
+		}
+		if (evRange != null && evStep != null && evStep.floatValue() > 0) {
+			int steps = Math.round(wantEv / evStep.floatValue());
+			b.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, Math.max(evRange.getLower(), Math.min(evRange.getUpper(), steps)));
+		}
+	}
+
 	// ---- permission ------------------------------------------------------
 
 	private void openWhenAllowed() {
@@ -268,7 +415,17 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 
 	// ---- lifecycle -------------------------------------------------------
 
+	@Override public void onActivityStarted(Activity activity) {
+		reopen();
+	}
+
 	@Override public void onActivityResumed(Activity activity) {
+		// Back from the permission dialog, or from a camera another
+		// application took while this one was paused.
+		reopen();
+	}
+
+	private void reopen() {
 		boolean want;
 		synchronized (lock) {
 			want = wanted;
@@ -278,7 +435,11 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 		}
 	}
 
-	@Override public void onActivityPaused(Activity activity) {
+	/**
+	 * onActivityStopped releases the camera: the application is hidden. A
+	 * pause alone keeps it running (see the class's comment).
+	 */
+	@Override public void onActivityStopped(Activity activity) {
 		boolean open;
 		synchronized (lock) {
 			open = wanted && (camera != null || opening);
@@ -290,8 +451,7 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 	}
 
 	@Override public void onActivityCreated(Activity activity, Bundle state) {}
-	@Override public void onActivityStarted(Activity activity) {}
-	@Override public void onActivityStopped(Activity activity) {}
+	@Override public void onActivityPaused(Activity activity) {}
 	@Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
 	@Override public void onActivityDestroyed(Activity activity) {}
 
@@ -326,15 +486,17 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 			if (wantPreview && map != null) {
 				previewSize = pickPreview(map.getOutputSizes(SurfaceHolder.class), size);
 				final Size want = previewSize;
+				final boolean mono = wantMono;
 				main.post(new Runnable() {
 					@Override public void run() {
-						attachPreview(want);
+						attachPreview(want, mono);
 					}
 				});
 			} else {
 				previewSize = null;
 			}
 			fpsRange = pickFps(chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES), wantFps);
+			lens(chars);
 			stabilization = false;
 			int[] modes = chars.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES);
 			if (wantStabilization && modes != null) {
@@ -385,6 +547,36 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * lens reads what the lens takes: its zoom range (CONTROL_ZOOM_RATIO from
+	 * Android 11, the sensor's crop before; never below 1x, which would move to
+	 * an ultra-wide lens and shrink the plate) and its exposure compensation.
+	 * Lock held.
+	 */
+	private void lens(CameraCharacteristics chars) {
+		maxZoom = 1f;
+		zoomByRatio = false;
+		activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+		if (Build.VERSION.SDK_INT >= 30) {
+			Range<Float> ratio = chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
+			if (ratio != null && ratio.getUpper() > 1f) {
+				zoomByRatio = true;
+				maxZoom = ratio.getUpper();
+			}
+		}
+		if (!zoomByRatio) {
+			Float digital = chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM);
+			if (digital != null && digital > 1f && activeArray != null) {
+				maxZoom = digital;
+			}
+		}
+		evRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE);
+		evStep = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP);
+		if (evRange != null && evRange.getLower() == 0 && evRange.getUpper() == 0) {
+			evRange = null;
+		}
 	}
 
 	/** forget drops a device that went away, if it is still the one held. */
@@ -459,6 +651,7 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 								b.addTarget(out);
 							}
 							light = torch && hasTorch;
+							controls(b);
 						}
 						// The camera's own continuous focus, as the phone's
 						// camera application has it: a point fixed in the
@@ -574,33 +767,46 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 		return best;
 	}
 
-	/** attachPreview puts the preview's view under Ayra's. Main thread. */
-	private void attachPreview(Size size) {
+	/**
+	 * attachPreview puts the preview's view under Ayra's: a SurfaceView, or a
+	 * MonoPreview drawn without colour when mono is set. Main thread.
+	 */
+	private void attachPreview(Size size, boolean mono) {
 		boolean want;
 		synchronized (lock) {
-			want = wanted && wantPreview && size.equals(previewSize);
+			want = wanted && wantPreview && size.equals(previewSize) && mono == wantMono;
 		}
 		Activity activity = Ayra.currentActivity();
 		if (!want || !(activity instanceof AyraActivity)) {
 			return;
 		}
 		final FrameLayout layer = ((AyraActivity) activity).layer;
-		if (previewView != null && previewView.getParent() != layer) {
-			detachPreview();
+		if (previewView != null && (previewView.getParent() != layer || previewMono != mono)) {
+			detachPreview(previewView.getParent() == layer);
 		}
 		if (previewView == null) {
-			previewView = new SurfaceView(activity);
-			previewView.getHolder().addCallback(new SurfaceHolder.Callback() {
-				@Override public void surfaceCreated(SurfaceHolder holder) {}
-				@Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-					previewReady(holder.getSurface(), width, height);
-				}
-				@Override public void surfaceDestroyed(SurfaceHolder holder) {
-					synchronized (lock) {
-						previewSurface = null;
+			previewMono = mono;
+			if (mono) {
+				previewView = new MonoPreview(activity, size.getWidth(), size.getHeight(), new MonoPreview.Ready() {
+					@Override public void ready(Surface surface, int width, int height) {
+						previewReady(surface, width, height);
 					}
-				}
-			});
+				});
+			} else {
+				SurfaceView view = new SurfaceView(activity);
+				view.getHolder().addCallback(new SurfaceHolder.Callback() {
+					@Override public void surfaceCreated(SurfaceHolder holder) {}
+					@Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+						previewReady(holder.getSurface(), width, height);
+					}
+					@Override public void surfaceDestroyed(SurfaceHolder holder) {
+						synchronized (lock) {
+							previewSurface = null;
+						}
+					}
+				});
+				previewView = view;
+			}
 			layer.addView(previewView, 0, new FrameLayout.LayoutParams(1, 1, Gravity.CENTER));
 			layer.addOnLayoutChangeListener(resized);
 			for (int i = 0; i < layer.getChildCount(); i++) {
@@ -609,12 +815,22 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 				}
 			}
 		}
-		previewView.getHolder().setFixedSize(size.getWidth(), size.getHeight());
+		if (!(previewView instanceof MonoPreview)) {
+			((SurfaceView) previewView).getHolder().setFixedSize(size.getWidth(), size.getHeight());
+		}
 		cover();
 	}
 
 	/** detachPreview takes the preview's view away and makes Ayra's opaque again. Main thread. */
 	private void detachPreview() {
+		detachPreview(false);
+	}
+
+	/**
+	 * detachPreview(replacing) takes the preview's view away; replacing keeps
+	 * Ayra's view translucent for the view that takes its place. Main thread.
+	 */
+	private void detachPreview(boolean replacing) {
 		if (previewView == null) {
 			return;
 		}
@@ -622,11 +838,14 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 			FrameLayout layer = (FrameLayout) previewView.getParent();
 			layer.removeView(previewView);
 			layer.removeOnLayoutChangeListener(resized);
-			for (int i = 0; i < layer.getChildCount(); i++) {
+			for (int i = 0; i < layer.getChildCount() && !replacing; i++) {
 				if (layer.getChildAt(i) instanceof AyraView) {
 					((AyraView) layer.getChildAt(i)).setTranslucent(false);
 				}
 			}
+		}
+		if (previewView instanceof MonoPreview) {
+			((MonoPreview) previewView).release();
 		}
 		previewView = null;
 		synchronized (lock) {
@@ -639,9 +858,12 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 	 * the compositor, fills the layer without being stretched: the view has the
 	 * picture's shape, is at least as large as the layer and is centred, and
 	 * the layer cuts what overflows. Main thread.
+	 *
+	 * A MonoPreview draws the picture as the device holds it in its natural
+	 * orientation; it is told the display's rotation to turn it back.
 	 */
 	private void cover() {
-		SurfaceView view = previewView;
+		View view = previewView;
 		Size size;
 		int lens;
 		synchronized (lock) {
@@ -667,6 +889,9 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 			lp.height = vh;
 			lp.gravity = Gravity.CENTER;
 			view.setLayoutParams(lp);
+		}
+		if (view instanceof MonoPreview) {
+			((MonoPreview) view).display = displayRotation();
 		}
 	}
 
@@ -719,23 +944,29 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 
 	/** rotation is how many degrees clockwise the sensor's picture turns to stand upright on screen. */
 	private int rotation(int lens) {
-		int display = 0;
-		Activity activity = Ayra.currentActivity();
-		if (activity != null) {
-			Display d = Build.VERSION.SDK_INT >= 30 ? activity.getDisplay() : activity.getWindowManager().getDefaultDisplay();
-			if (d != null) {
-				switch (d.getRotation()) {
-					case Surface.ROTATION_90: display = 90; break;
-					case Surface.ROTATION_180: display = 180; break;
-					case Surface.ROTATION_270: display = 270; break;
-					default: display = 0;
-				}
-			}
-		}
+		int display = displayRotation();
 		if (lens == FRONT) {
 			return (sensorOrientation + display) % 360;
 		}
 		return (sensorOrientation - display + 360) % 360;
+	}
+
+	/** displayRotation is how many degrees the display is turned from its natural orientation. */
+	private static int displayRotation() {
+		Activity activity = Ayra.currentActivity();
+		if (activity == null) {
+			return 0;
+		}
+		Display d = Build.VERSION.SDK_INT >= 30 ? activity.getDisplay() : activity.getWindowManager().getDefaultDisplay();
+		if (d == null) {
+			return 0;
+		}
+		switch (d.getRotation()) {
+			case Surface.ROTATION_90: return 90;
+			case Surface.ROTATION_180: return 180;
+			case Surface.ROTATION_270: return 270;
+		}
+		return 0;
 	}
 
 	/** reportLater reports from the camera's thread, for a caller holding the lock. */
@@ -753,17 +984,19 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 	}
 
 	private void report(int state, String code, String detail) {
-		int lens, width = 0, height = 0;
-		boolean light;
+		int lens, width = 0, height = 0, zoom = 0;
+		boolean light, exposure;
 		synchronized (lock) {
 			lens = camera != null || opening ? openFacing : facing;
 			light = hasTorch;
+			exposure = evRange != null;
 			if (state == RUNNING && reader != null) {
 				width = reader.getWidth();
 				height = reader.getHeight();
+				zoom = Math.round(maxZoom * 1000);
 			}
 		}
-		onStatus(state, lens, width, height, light, code, detail);
+		onStatus(state, lens, width, height, light, zoom, exposure, true, code, detail);
 	}
 
 	/** onFrame is implemented in Go (camera/export_android.go). */
@@ -771,5 +1004,6 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 		int yRowStride, int uvRowStride, int uvPixelStride, int width, int height, int rotation, int facing, long timestampNanos);
 
 	/** onStatus is implemented in Go (camera/export_android.go). */
-	private static native void onStatus(int state, int facing, int width, int height, boolean torch, String code, String detail);
+	private static native void onStatus(int state, int facing, int width, int height, boolean torch,
+		int maxZoomMilli, boolean exposure, boolean monochrome, String code, String detail);
 }

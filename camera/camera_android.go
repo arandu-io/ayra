@@ -29,9 +29,12 @@ func start(cfg Config) error {
 		if err != nil {
 			return err
 		}
-		return env.CallStaticVoid(class, "start", "(Landroid/content/Context;IIIZIZ)V",
+		// The zoom and the compensation cross as thousandths, the bridge
+		// having no floats.
+		return env.CallStaticVoid(class, "start", "(Landroid/content/Context;IIIZIZIIZ)V",
 			jni.Obj(jni.Context()), jni.Int(cfg.Width), jni.Int(cfg.Height), jni.Int(int(cfg.Facing)),
-			jni.Bool(cfg.Preview), jni.Int(cfg.FrameRate), jni.Bool(cfg.Stabilization))
+			jni.Bool(cfg.Preview), jni.Int(cfg.FrameRate), jni.Bool(cfg.Stabilization),
+			jni.Int(milli(cfg.Zoom)), jni.Int(milli(cfg.ExposureBias)), jni.Bool(cfg.Monochrome))
 	})
 }
 
@@ -51,6 +54,26 @@ func setFacing(f Facing) error {
 
 func setTorch(on bool) error {
 	return request("torch", "(Z)Ljava/lang/String;", jni.Bool(on))
+}
+
+func setZoom(ratio float64) error {
+	return request("zoom", "(I)Ljava/lang/String;", jni.Int(milli(ratio)))
+}
+
+func setExposure(ev float64) error {
+	return request("exposure", "(I)Ljava/lang/String;", jni.Int(milli(ev)))
+}
+
+func setMonochrome(on bool) error {
+	return request("monochrome", "(Z)Ljava/lang/String;", jni.Bool(on))
+}
+
+// milli is a value in thousandths, rounded.
+func milli(v float64) int {
+	if v < 0 {
+		return -int(-v*1000 + 0.5)
+	}
+	return int(v*1000 + 0.5)
 }
 
 // request calls a static method of the Java half that answers a code: empty
