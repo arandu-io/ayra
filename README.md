@@ -493,6 +493,51 @@ func main() {
   yet tested on a device.
 - **Other targets** answer `appsettings.ErrUnsupported`.
 
+## Secrets on the device
+
+`securestore` keeps an application's small secrets -- a session token, a
+refresh token, a key -- sealed by the platform's own key store, never in an
+ordinary file a backup or a copied phone would hand over.
+
+```go
+package main
+
+import (
+	"log"
+
+	"github.com/arandu-io/ayra/securestore"
+)
+
+func main() {
+	if !securestore.Supported() {
+		return // a desktop build decides for itself; nothing is faked here
+	}
+	if err := securestore.Put("session", []byte("refresh token")); err != nil {
+		log.Printf("keeping the session: %v", err)
+	}
+	token, ok, err := securestore.Get("session")
+	if err != nil || !ok {
+		return // signed out: ask to sign in
+	}
+	_ = token
+	_ = securestore.Delete("session") // on sign-out
+}
+```
+
+- **Android** seals each value with AES-256-GCM under a key generated in the
+  Android Keystore, which never leaves it, with the value's name as
+  associated data, in a file of the application's no-backup directory named by
+  the SHA-256 of the name. A value that no longer opens (the key went with the
+  lock screen, the data was restored on another phone) is deleted and read as
+  absent.
+- **iOS** keeps each value as a Keychain generic password,
+  `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`: readable by a background
+  task after the first unlock, never restored to another device. It compiles
+  and is not yet tested on a device.
+- **Other targets** answer `securestore.ErrUnsupported`. Names are 1 to
+  `MaxKey` bytes, values up to `MaxValue` (64 KiB): a file to protect is sealed
+  with a key kept here.
+
 ## Install
 
 ```sh

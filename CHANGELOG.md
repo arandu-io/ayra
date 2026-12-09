@@ -50,6 +50,14 @@
   `Settings.ACTION_APPLICATION_DETAILS_SETTINGS` for the package, from the current activity;
   iOS's `UIApplication.openSettingsURLString` (built, not yet run on a device). Elsewhere it
   answers `ErrUnsupported` and `appsettings.Supported` is false.
+- `securestore`: `Put`, `Get` and `Delete` keep small secrets (a session token, a key) sealed by
+  the platform's key store instead of an ordinary file. Android seals each value with AES-256-GCM
+  under a key generated in the Android Keystore, with the name as associated data, in the
+  no-backup directory; iOS keeps a Keychain generic password,
+  `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (built, not yet run on a device). A value
+  that no longer opens is deleted and read as absent. Elsewhere every call answers
+  `ErrUnsupported`. Tested on an Android 16 phone: the value survives the process, works with the
+  screen locked, about 30 ms a call after the key is made. `internal/jni` gains `Env.GoBytes`.
 - `haptic`: touch feedback by meaning, not by motor. `haptic.Play(haptic.Tap)`, `haptic.Confirm`
   and `haptic.Reject` return at once from any goroutine; Android plays the window view's
   `performHapticFeedback` (`CONFIRM` and `REJECT` from API 30, no permission), iOS
