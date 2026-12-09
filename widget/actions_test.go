@@ -26,6 +26,25 @@ func TestEverySegmentIsAsWideAsTheWidest(t *testing.T) {
 	}
 }
 
+// TestAWideBarFillsTheWidthItIsGiven is the Aparência card of the apps: a bar
+// across the card, "Auto / Claro / Escuro" sharing it. The bar kept the width
+// of its words however wide the card was; a bar that is not Wide still does.
+func TestAWideBarFillsTheWidthItIsGiven(t *testing.T) {
+	c, _ := frame(t, theme.Light, 360)
+	var free, wide widget.Segments
+
+	c.Constraints.Min.X = 300
+	words := widget.SegmentedProps{Options: []string{"Auto", "Claro", "Escuro"}}.Layout(c, &free).Size
+	across := widget.SegmentedProps{Options: []string{"Auto", "Claro", "Escuro"}, Wide: true}.Layout(c, &wide).Size
+
+	if words.X >= 300 {
+		t.Fatalf("a bar that is not Wide is %d wide, as wide as the card", words.X)
+	}
+	if across.X < 296 || across.X > 300 {
+		t.Errorf("a Wide bar given 300 is %d wide", across.X)
+	}
+}
+
 // TestTheChosenSegmentCanBeToldFromTheTrack is the bar of the Mais screen, where
 // the chosen item was #e6e6e6 on #f4f4f4. The chosen segment is the page's own
 // colour on the muted track, with an edge, in both schemes.

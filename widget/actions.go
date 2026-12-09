@@ -124,6 +124,10 @@ type SegmentedProps struct {
 	Options []string
 	// Size is how much room each takes.
 	Size Size
+	// Wide shares the least width the caller gives out over the segments, every
+	// one the same: a bar across a card, as the Aparência card of the apps has
+	// it. Without it the bar keeps the width of its words.
+	Wide bool
 }
 
 // PartNames are the parts this widget publishes, by the names the web
@@ -177,6 +181,9 @@ func (p SegmentedProps) layout(c ayra.Context, state *Segments) ayra.Dimensions 
 	}
 	if n := len(p.Options); n > 0 && c.Constraints.Max.X < 1<<20 {
 		widest = min(widest, (c.Constraints.Max.X-2*pad-(n-1)*gap)/n)
+	}
+	if n := len(p.Options); n > 0 && p.Wide {
+		widest = max(widest, (c.Constraints.Min.X-2*pad-(n-1)*gap)/n)
 	}
 
 	segments := make([]op.CallOp, len(p.Options))
