@@ -29,8 +29,9 @@ func start(cfg Config) error {
 		if err != nil {
 			return err
 		}
-		return env.CallStaticVoid(class, "start", "(Landroid/content/Context;III)V",
-			jni.Obj(jni.Context()), jni.Int(cfg.Width), jni.Int(cfg.Height), jni.Int(int(cfg.Facing)))
+		return env.CallStaticVoid(class, "start", "(Landroid/content/Context;IIIZIZ)V",
+			jni.Obj(jni.Context()), jni.Int(cfg.Width), jni.Int(cfg.Height), jni.Int(int(cfg.Facing)),
+			jni.Bool(cfg.Preview), jni.Int(cfg.FrameRate), jni.Bool(cfg.Stabilization))
 	})
 }
 

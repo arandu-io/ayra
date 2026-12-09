@@ -23,13 +23,25 @@ import (
 // handler (alwaysDiscardsLateVideoFrames), and the pictures are turned upright
 // by the capture connection, so Frame.Rotation is 0.
 //
+// With Config.Preview, an AVCaptureVideoPreviewLayer of the same session, with
+// the aspect-fill gravity, is put under the application's view, which is made
+// non-opaque and clears to transparent black.
+//
 // The application's Info.plist needs NSCameraUsageDescription, the sentence
 // the system shows when it asks the person; without it iOS ends the process at
 // the first request.
 const supported = true
 
 func start(cfg Config) error {
-	C.ayra_camera_start(C.int(cfg.Width), C.int(cfg.Height), C.int(cfg.Facing))
+	preview, stabilize := 0, 0
+	if cfg.Preview {
+		preview = 1
+	}
+	if cfg.Stabilization {
+		stabilize = 1
+	}
+	C.ayra_camera_start(C.int(cfg.Width), C.int(cfg.Height), C.int(cfg.Facing),
+		C.int(preview), C.int(cfg.FrameRate), C.int(stabilize))
 	return nil
 }
 

@@ -15,6 +15,7 @@ import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
@@ -86,6 +87,11 @@ public final class AyraView extends SurfaceView implements Choreographer.FrameCa
 		// Set background color to transparent to avoid a flickering
 		// issue on ChromeOS.
 		setBackgroundColor(Color.argb(0, 0, 0, 0));
+
+		// Above any other surface of the window -- a camera's preview, which
+		// is a SurfaceView of its own -- and still below the window's views.
+		// With one surface, as most applications have, it changes nothing.
+		setZOrderMediaOverlay(true);
 
 		ViewConfiguration conf = ViewConfiguration.get(context);
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -456,6 +462,23 @@ public final class AyraView extends SurfaceView implements Choreographer.FrameCa
 		return true;
 	}
 
+	/**
+	 * setTranslucent lets what is behind the view show where the application
+	 * draws nothing: a camera's preview placed under it in the activity's
+	 * layer. The surface takes an alpha channel and each frame starts from
+	 * transparent black instead of white. Off, the view is opaque again.
+	 */
+	public void setTranslucent(final boolean on) {
+		post(new Runnable() {
+			@Override public void run() {
+				getHolder().setFormat(on ? PixelFormat.TRANSLUCENT : PixelFormat.OPAQUE);
+				if (nhandle != 0) {
+					onTranslucent(nhandle, on);
+				}
+			}
+		});
+	}
+
 	void postFrameCallback() {
 		Choreographer.getInstance().removeFrameCallback(this);
 		Choreographer.getInstance().postFrameCallback(this);
@@ -584,6 +607,7 @@ public final class AyraView extends SurfaceView implements Choreographer.FrameCa
 	static private native void onSurfaceChanged(long handle, Surface surface);
 	static private native void onConfigurationChanged(long handle);
 	static private native void onWindowInsets(long handle, int top, int right, int bottom, int left);
+	static private native void onTranslucent(long handle, boolean on);
 	static public native void onLowMemory();
 	static private native void onTouchEvent(long handle, int action, int pointerID, int tool, float x, float y, float scrollX, float scrollY, int buttons, long time);
 	static private native void onKeyEvent(long handle, int code, int character, boolean pressed, long time);

@@ -11,6 +11,7 @@ import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CameraMetadata;
 import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.media.Image;
@@ -20,14 +21,23 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.util.Range;
 import android.util.Size;
 import android.view.Display;
+import android.view.Gravity;
 import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.widget.FrameLayout;
 
 import io.arandu.ayra.Ayra;
+import io.arandu.ayra.AyraActivity;
+import io.arandu.ayra.AyraView;
 
 import java.nio.ByteBuffer;
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * AyraCamera is the Java half of the live camera: Camera2 delivering
@@ -43,6 +53,13 @@ import java.util.Collections;
  * asked again until the application starts the camera again. The camera is
  * released when the activity pauses -- the permission dialog included -- and
  * opened again when it resumes.
+ *
+ * With the preview asked for, the session has a second output: a SurfaceView
+ * placed first in the activity's layer, under Ayra's view, which is made
+ * translucent. The camera draws its video there itself, in the analysis
+ * stream's shape and at the camera's frame rate, turned upright by the
+ * compositor and scaled to cover the window; Go never sees those pictures and
+ * the video does not wait for the application.
  */
 public final class AyraCamera implements Ayra.PermissionListener, Application.ActivityLifecycleCallbacks {
 	/** The states Go is told about, in the order of camera.State. */
@@ -58,6 +75,21 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 	private Context app;
 	private int wantWidth = 1280, wantHeight = 720, facing = BACK;
 	private boolean wanted, listening, asking, denied, torch;
+	private boolean wantPreview, wantStabilization;
+	private int wantFps;
+
+	// The preview: its view (touched on the main thread only), the surface it
+	// gives once it has the size asked for, and that size.
+	private SurfaceView previewView;
+	private Surface previewSurface;
+	private Size previewSize;
+	private final View.OnLayoutChangeListener resized = new View.OnLayoutChangeListener() {
+		@Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+			if (r - l != or - ol || b - t != ob - ot) {
+				cover();
+			}
+		}
+	};
 
 	private HandlerThread thread;
 	private Handler handler;
@@ -69,12 +101,25 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 	private int openFacing = BACK;
 	private boolean hasTorch;
 	private boolean opening;
+	private boolean configuring;
+	private Range<Integer> fpsRange;
+	private boolean stabilization;
 
 	private AyraCamera() {}
 
 	/** start asks for the camera at about width by height, on the lens facing. */
 	public static void start(Context context, int width, int height, int facing) {
-		instance.begin(context.getApplicationContext(), width, height, facing);
+		instance.begin(context.getApplicationContext(), width, height, facing, false, 0, false);
+	}
+
+	/**
+	 * start asks for the camera at about width by height, on the lens facing,
+	 * with the native preview under the window when preview is set, at about
+	 * fps pictures a second (0: the camera's choice) and with the camera's
+	 * video stabilization when stabilization is set and the lens has it.
+	 */
+	public static void start(Context context, int width, int height, int facing, boolean preview, int fps, boolean stabilization) {
+		instance.begin(context.getApplicationContext(), width, height, facing, preview, fps, stabilization);
 	}
 
 	/** stop releases the camera and forgets that it was wanted. */
@@ -92,14 +137,18 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 		return instance.changeTorch(on);
 	}
 
-	private void begin(Context context, int width, int height, int lens) {
+	private void begin(Context context, int width, int height, int lens, boolean preview, int fps, boolean stabilization) {
 		boolean reopen;
 		synchronized (lock) {
 			app = context;
-			reopen = wanted && (width != wantWidth || height != wantHeight || lens != facing);
+			reopen = wanted && (width != wantWidth || height != wantHeight || lens != facing
+				|| preview != wantPreview || fps != wantFps || stabilization != wantStabilization);
 			wantWidth = width;
 			wantHeight = height;
 			facing = lens;
+			wantPreview = preview;
+			wantFps = fps;
+			wantStabilization = stabilization;
 			wanted = true;
 			denied = false;
 			if (!listening) {
@@ -118,8 +167,14 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 		synchronized (lock) {
 			wanted = false;
 			torch = false;
+			wantPreview = false;
 		}
 		close();
+		main.post(new Runnable() {
+			@Override public void run() {
+				detachPreview();
+			}
+		});
 		report(IDLE, "", "");
 	}
 
@@ -268,6 +323,26 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 			StreamConfigurationMap map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
 			Size size = pick(map == null ? null : map.getOutputSizes(ImageFormat.YUV_420_888));
 
+			if (wantPreview && map != null) {
+				previewSize = pickPreview(map.getOutputSizes(SurfaceHolder.class), size);
+				final Size want = previewSize;
+				main.post(new Runnable() {
+					@Override public void run() {
+						attachPreview(want);
+					}
+				});
+			} else {
+				previewSize = null;
+			}
+			fpsRange = pickFps(chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES), wantFps);
+			stabilization = false;
+			int[] modes = chars.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES);
+			if (wantStabilization && modes != null) {
+				for (int m : modes) {
+					stabilization |= m == CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON;
+				}
+			}
+
 			reader = ImageReader.newInstance(size.getWidth(), size.getHeight(), ImageFormat.YUV_420_888, 3);
 			reader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
 				@Override public void onImageAvailable(ImageReader r) {
@@ -320,6 +395,7 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 				session = null;
 				request = null;
 				opening = false;
+				configuring = false;
 			}
 		}
 	}
@@ -345,7 +421,7 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 	}
 
 	private void configure(final CameraDevice device) {
-		ImageReader current;
+		final List<Surface> outputs = new ArrayList<>();
 		synchronized (lock) {
 			if (!wanted || reader == null) {
 				device.close();
@@ -353,26 +429,48 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 				return;
 			}
 			camera = device;
-			current = reader;
+			if (session != null || configuring) {
+				return;
+			}
+			if (previewSize != null && previewSurface == null) {
+				return; // configured again when the preview's surface arrives
+			}
+			configuring = true;
+			outputs.add(reader.getSurface());
+			if (previewSize != null) {
+				outputs.add(previewSurface);
+			}
 		}
 		try {
-			device.createCaptureSession(Collections.singletonList(current.getSurface()), new CameraCaptureSession.StateCallback() {
+			device.createCaptureSession(outputs, new CameraCaptureSession.StateCallback() {
 				@Override public void onConfigured(CameraCaptureSession s) {
 					try {
 						CaptureRequest.Builder b = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
 						boolean light;
 						synchronized (lock) {
+							configuring = false;
 							if (camera != device || reader == null) {
 								s.close();
 								return;
 							}
 							session = s;
 							request = b;
-							b.addTarget(reader.getSurface());
+							for (Surface out : outputs) {
+								b.addTarget(out);
+							}
 							light = torch && hasTorch;
 						}
+						// The camera's own continuous focus, as the phone's
+						// camera application has it: a point fixed in the
+						// middle focuses on what is behind the plate.
 						b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
 						b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+						if (fpsRange != null) {
+							b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange);
+						}
+						if (stabilization) {
+							b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON);
+						}
 						if (light) {
 							b.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH);
 						}
@@ -391,13 +489,15 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 				@Override public void onConfigureFailed(CameraCaptureSession s) {
 					synchronized (lock) {
 						opening = false;
+						configuring = false;
 					}
 					report(FAILED, "error", "the camera refused the configuration");
 				}
 			}, handler);
-		} catch (CameraAccessException | IllegalStateException e) {
+		} catch (CameraAccessException | IllegalStateException | IllegalArgumentException e) {
 			synchronized (lock) {
 				opening = false;
+				configuring = false;
 			}
 			report(FAILED, "error", "the camera could not be configured: " + e.getMessage());
 		}
@@ -416,6 +516,7 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 			camera = null;
 			reader = null;
 			opening = false;
+			configuring = false;
 		}
 		try {
 			if (s != null) {
@@ -429,6 +530,162 @@ public final class AyraCamera implements Ayra.PermissionListener, Application.Ac
 			}
 		} catch (RuntimeException e) {
 			// Closing a camera that already went away is not a reason to fail.
+		}
+	}
+
+	// ---- preview ---------------------------------------------------------
+
+	/** pickPreview chooses the largest preview size of the analysis stream's shape, up to 1920 a side. */
+	private static Size pickPreview(Size[] sizes, Size analysis) {
+		if (sizes == null || sizes.length == 0) {
+			return analysis;
+		}
+		double aspect = (double) analysis.getWidth() / analysis.getHeight();
+		Size best = null;
+		for (Size s : sizes) {
+			if (Math.abs((double) s.getWidth() / s.getHeight() - aspect) > 0.01 || s.getWidth() > 1920 || s.getHeight() > 1920) {
+				continue;
+			}
+			if (best == null || (long) s.getWidth() * s.getHeight() > (long) best.getWidth() * best.getHeight()) {
+				best = s;
+			}
+		}
+		return best != null ? best : analysis;
+	}
+
+	/**
+	 * pickFps chooses the frame-rate range that ends at fps with the highest
+	 * floor -- fixed at fps when the lens has it, which keeps each exposure
+	 * short enough for a moving plate -- or null for the camera's choice.
+	 */
+	private static Range<Integer> pickFps(Range<Integer>[] ranges, int fps) {
+		if (fps <= 0 || ranges == null) {
+			return null;
+		}
+		Range<Integer> best = null;
+		for (Range<Integer> r : ranges) {
+			if (r.getUpper() != fps) {
+				continue;
+			}
+			if (best == null || r.getLower() > best.getLower()) {
+				best = r;
+			}
+		}
+		return best;
+	}
+
+	/** attachPreview puts the preview's view under Ayra's. Main thread. */
+	private void attachPreview(Size size) {
+		boolean want;
+		synchronized (lock) {
+			want = wanted && wantPreview && size.equals(previewSize);
+		}
+		Activity activity = Ayra.currentActivity();
+		if (!want || !(activity instanceof AyraActivity)) {
+			return;
+		}
+		final FrameLayout layer = ((AyraActivity) activity).layer;
+		if (previewView != null && previewView.getParent() != layer) {
+			detachPreview();
+		}
+		if (previewView == null) {
+			previewView = new SurfaceView(activity);
+			previewView.getHolder().addCallback(new SurfaceHolder.Callback() {
+				@Override public void surfaceCreated(SurfaceHolder holder) {}
+				@Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+					previewReady(holder.getSurface(), width, height);
+				}
+				@Override public void surfaceDestroyed(SurfaceHolder holder) {
+					synchronized (lock) {
+						previewSurface = null;
+					}
+				}
+			});
+			layer.addView(previewView, 0, new FrameLayout.LayoutParams(1, 1, Gravity.CENTER));
+			layer.addOnLayoutChangeListener(resized);
+			for (int i = 0; i < layer.getChildCount(); i++) {
+				if (layer.getChildAt(i) instanceof AyraView) {
+					((AyraView) layer.getChildAt(i)).setTranslucent(true);
+				}
+			}
+		}
+		previewView.getHolder().setFixedSize(size.getWidth(), size.getHeight());
+		cover();
+	}
+
+	/** detachPreview takes the preview's view away and makes Ayra's opaque again. Main thread. */
+	private void detachPreview() {
+		if (previewView == null) {
+			return;
+		}
+		if (previewView.getParent() instanceof FrameLayout) {
+			FrameLayout layer = (FrameLayout) previewView.getParent();
+			layer.removeView(previewView);
+			layer.removeOnLayoutChangeListener(resized);
+			for (int i = 0; i < layer.getChildCount(); i++) {
+				if (layer.getChildAt(i) instanceof AyraView) {
+					((AyraView) layer.getChildAt(i)).setTranslucent(false);
+				}
+			}
+		}
+		previewView = null;
+		synchronized (lock) {
+			previewSurface = null;
+		}
+	}
+
+	/**
+	 * cover sizes the preview's view so that the picture, turned upright by
+	 * the compositor, fills the layer without being stretched: the view has the
+	 * picture's shape, is at least as large as the layer and is centred, and
+	 * the layer cuts what overflows. Main thread.
+	 */
+	private void cover() {
+		SurfaceView view = previewView;
+		Size size;
+		int lens;
+		synchronized (lock) {
+			size = previewSize;
+			lens = openFacing;
+		}
+		if (view == null || size == null || !(view.getParent() instanceof View)) {
+			return;
+		}
+		View layer = (View) view.getParent();
+		int lw = layer.getWidth(), lh = layer.getHeight();
+		if (lw == 0 || lh == 0) {
+			return;
+		}
+		int turn = rotation(lens);
+		double pw = turn % 180 == 0 ? size.getWidth() : size.getHeight();
+		double ph = turn % 180 == 0 ? size.getHeight() : size.getWidth();
+		double scale = Math.max(lw / pw, lh / ph);
+		int vw = (int) Math.ceil(pw * scale), vh = (int) Math.ceil(ph * scale);
+		FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) view.getLayoutParams();
+		if (lp.width != vw || lp.height != vh) {
+			lp.width = vw;
+			lp.height = vh;
+			lp.gravity = Gravity.CENTER;
+			view.setLayoutParams(lp);
+		}
+	}
+
+	/** previewReady takes the preview's surface once it has the size the camera writes. */
+	private void previewReady(Surface surface, int width, int height) {
+		final CameraDevice device;
+		synchronized (lock) {
+			if (previewSize == null || width != previewSize.getWidth() || height != previewSize.getHeight()) {
+				return; // the fixed size has not been applied yet
+			}
+			previewSurface = surface;
+			device = camera;
+		}
+		if (device != null && handler != null) {
+			handler.post(new Runnable() {
+				@Override public void run() {
+					configure(device);
+				}
+			});
 		}
 	}
 

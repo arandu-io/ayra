@@ -38,6 +38,8 @@ func TestStartRefusesAConfigurationItCannotUse(t *testing.T) {
 	bad := []camera.Config{
 		{Width: -1, Height: 720, OnFrame: func(camera.Frame) {}},
 		{Facing: camera.Facing(7), OnFrame: func(camera.Frame) {}},
+		{FrameRate: -1, OnFrame: func(camera.Frame) {}},
+		{FrameRate: 241, OnFrame: func(camera.Frame) {}},
 	}
 	for _, cfg := range bad {
 		if err := camera.Start(cfg); err == nil || errors.Is(err, camera.ErrUnsupported) {
@@ -46,6 +48,30 @@ func TestStartRefusesAConfigurationItCannotUse(t *testing.T) {
 	}
 	if err := camera.SetFacing(camera.Facing(7)); err == nil || errors.Is(err, camera.ErrUnsupported) {
 		t.Errorf("SetFacing(7) = %v, want a refusal", err)
+	}
+}
+
+// The native preview fills the view the way the box drawn over it must:
+// scaled until no side is short, centred, the overflow cut evenly.
+func TestCoverFillsTheViewAndCentresTheOverflow(t *testing.T) {
+	cases := []struct {
+		picture, view image.Point
+		scale         float64
+		offset        image.Point
+	}{
+		{image.Pt(1080, 1920), image.Pt(1080, 2400), 1.25, image.Pt(-135, 0)},
+		{image.Pt(1920, 1080), image.Pt(2400, 1080), 1.25, image.Pt(0, -135)},
+		{image.Pt(1920, 1080), image.Pt(1920, 1080), 1, image.Pt(0, 0)},
+		{image.Pt(640, 480), image.Pt(320, 480), 1, image.Pt(-160, 0)},
+	}
+	for _, c := range cases {
+		scale, offset := camera.Cover(c.picture, c.view)
+		if scale != c.scale || offset != c.offset {
+			t.Errorf("Cover(%v, %v) = %v, %v, want %v, %v", c.picture, c.view, scale, offset, c.scale, c.offset)
+		}
+	}
+	if scale, offset := camera.Cover(image.Point{}, image.Pt(10, 10)); scale != 0 || offset != (image.Point{}) {
+		t.Errorf("Cover of an empty picture = %v, %v, want 0 and no offset", scale, offset)
 	}
 }
 

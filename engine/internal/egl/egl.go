@@ -173,8 +173,13 @@ func createContext(disp _EGLDisplay) (*eglContext, error) {
 		_EGL_RED_SIZE, 8,
 		_EGL_CONFIG_CAVEAT, _EGL_NONE,
 	}
-	if srgb {
-		if runtime.GOOS == "linux" || runtime.GOOS == "android" {
+	if runtime.GOOS == "android" {
+		// An alpha channel, so that a view made translucent (a camera's
+		// preview under the window) shows through where nothing is drawn.
+		// An opaque view ignores it: the compositor reads the view's format.
+		attribs = append(attribs, _EGL_ALPHA_SIZE, 8)
+	} else if srgb {
+		if runtime.GOOS == "linux" {
 			// Some Mesa drivers crash if an sRGB framebuffer is requested without alpha.
 			// https://bugs.freedesktop.org/show_bug.cgi?id=107782.
 			//

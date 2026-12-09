@@ -20,6 +20,20 @@
   `AVCaptureSession` with a bi-planar 4:2:0 output, built and vetted but not yet run on a device;
   the application's `Info.plist` needs `NSCameraUsageDescription`. Elsewhere `camera.Supported`
   is false and `Start` answers `ErrUnsupported`.
+- `camera`: the native preview. `Config.Preview` shows the camera itself behind the application,
+  at full size and the camera's own rate, from edge to edge of the window and scaled to cover it,
+  without passing through Go or waiting for the reader; `OnFrame` still receives every picture at
+  the size asked. On Android it is a `SurfaceView` behind the application's view, a second output
+  of the same Camera2 session, resized to cover the window when it turns; on iOS an
+  `AVCaptureVideoPreviewLayer` with aspect fill under the application's view (built, not yet run
+  on a device). `Config.FrameRate` asks for a steady rate and `Config.Stabilization` for the
+  lens's video stabilisation; focus stays continuous. `camera.Cover(picture, view)` gives the
+  scale and offset the preview uses, so a box found in a picture is drawn over what is seen.
+- `shell`: `Config.Transparent` leaves the window clear for a native view behind it (the camera's
+  preview): no background fill and transparent system bars. The context stays the safe area and
+  `Overlay.Window` the whole window. Underneath, the Android view (`AyraView.setTranslucent`)
+  becomes translucent and sits over sibling surfaces, its EGL surface always has an alpha channel,
+  and a translucent window is cleared to transparent instead of white.
 - `haptic`: touch feedback by meaning, not by motor. `haptic.Play(haptic.Tap)`, `haptic.Confirm`
   and `haptic.Reject` return at once from any goroutine; Android plays the window view's
   `performHapticFeedback` (`CONFIRM` and `REJECT` from API 30, no permission), iOS

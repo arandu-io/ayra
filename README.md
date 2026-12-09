@@ -343,6 +343,91 @@ func main() {
   torch (`camera.ErrNoTorch` on a lens without one; `Status.Torch` says so
   first).
 
+### The native preview
+
+A small copy drawn by Go is enough to show that the camera is on; it is not
+enough to aim at a plate. `Config.Preview` asks the platform to show the camera
+itself, behind the application: full size, at the camera's frame rate, from
+edge to edge of the window (under the status and navigation bars), scaled to
+cover it and cut evenly, and without passing through Go or waiting for the
+reader. The application is drawn over it, transparent where nothing is drawn,
+so its boxes and buttons stay where it puts them. `OnFrame` still receives
+every picture for the reader, at the size asked.
+
+```go
+package main
+
+import (
+	"image"
+	"image/color"
+	"sync"
+
+	"github.com/arandu-io/ayra"
+	"github.com/arandu-io/ayra/camera"
+	"github.com/arandu-io/ayra/engine/op/clip"
+	"github.com/arandu-io/ayra/engine/op/paint"
+	"github.com/arandu-io/ayra/shell"
+)
+
+func main() {
+	var (
+		mu      sync.Mutex
+		picture image.Point     // the upright size of the pictures read
+		found   image.Rectangle // what the reader found, in those pictures
+	)
+	_ = camera.Start(camera.Config{
+		Width: 1920, Height: 1080,
+		Preview: true, FrameRate: 30, Stabilization: true,
+		OnFrame: func(f camera.Frame) {
+			w, h := f.UprightSize()
+			mu.Lock()
+			picture = image.Pt(w, h) // and the reader writes found
+			mu.Unlock()
+		},
+	})
+
+	shell.Exit(shell.Run(shell.Config{Title: "Reader", Transparent: true}, func(c ayra.Context) ayra.Dimensions {
+		mu.Lock()
+		size, box := picture, found
+		mu.Unlock()
+		// The preview covers the whole window, bars included; the context is
+		// the safe area inside it, so the box is placed from Window.
+		if c.Overlay == nil {
+			return ayra.Dimensions{Size: c.Constraints.Max}
+		}
+		win := c.Overlay.Window
+		scale, offset := camera.Cover(size, win.Size())
+		if scale > 0 && !box.Empty() {
+			r := image.Rect(int(float64(box.Min.X)*scale), int(float64(box.Min.Y)*scale),
+				int(float64(box.Max.X)*scale), int(float64(box.Max.Y)*scale)).Add(offset).Add(win.Min)
+			st := clip.Rect(r).Push(c.Ops)
+			paint.ColorOp{Color: color.NRGBA{R: 0xFA, G: 0xCC, B: 0x15, A: 0x60}}.Add(c.Ops)
+			paint.PaintOp{}.Add(c.Ops)
+			st.Pop()
+		}
+		return ayra.Dimensions{Size: c.Constraints.Max}
+	}))
+}
+```
+
+- `Config.Transparent` on the shell leaves the window clear: no background
+  fill, and the system bars drawn transparent over the preview. The context
+  stays the safe area, so controls laid out the usual way avoid the bars;
+  `c.Overlay.Window` is the whole window in the context's coordinates, for
+  what has to line up with the preview.
+- `camera.Cover(picture, view)` is the same arithmetic the preview uses: the
+  scale that fills the view and the offset that centres the overflow, so a box
+  found in an upright picture of `picture` lands on the plate seen behind it.
+- `Config.FrameRate` asks for a steady rate (the camera's range whose top is
+  that rate) and `Config.Stabilization` for the lens's video stabilisation
+  when it has one; focus stays continuous.
+- **Android** puts a `SurfaceView` for the camera behind the application's
+  view, sized to cover the window and turned with the display, as a second
+  output of the same Camera2 session; the application's view becomes
+  translucent and is placed over it. **iOS** puts an
+  `AVCaptureVideoPreviewLayer` (aspect fill) under the application's view; it
+  compiles and is not yet tested on a device.
+
 ## Haptic feedback
 
 `haptic` is the short touch feedback under the finger. It names what the moment

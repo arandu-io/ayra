@@ -130,6 +130,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -167,6 +168,12 @@ type window struct {
 	win       *C.ANativeWindow
 	config    Config
 	inputHint key.InputHint
+
+	// translucent is a view whose surface lets what is behind it show where
+	// nothing is drawn: a camera's own preview, under the window. It is set
+	// by AyraView.setTranslucent, from the platform's thread, and read by the
+	// frame on the window's goroutine.
+	translucent atomic.Bool
 
 	semantic struct {
 		hoverID input.SemanticID
@@ -599,6 +606,18 @@ func Java_io_arandu_ayra_AyraView_onFocusChange(env *C.JNIEnv, class C.jclass, v
 	w.config.Focused = focus == C.JNI_TRUE
 	w.processEvent(ConfigEvent{Config: w.config})
 }
+
+//export Java_io_arandu_ayra_AyraView_onTranslucent
+func Java_io_arandu_ayra_AyraView_onTranslucent(env *C.JNIEnv, class C.jclass, view C.jlong, on C.jboolean) {
+	w := cgo.Handle(view).Value().(*window)
+	w.translucent.Store(on == C.JNI_TRUE)
+	w.draw(env, true)
+}
+
+// clearsTransparent reports whether a frame starts from transparent black
+// instead of white, so that what is behind the view shows where the frame
+// paints nothing.
+func (w *window) clearsTransparent() bool { return w.translucent.Load() }
 
 //export Java_io_arandu_ayra_AyraView_onWindowInsets
 func Java_io_arandu_ayra_AyraView_onWindowInsets(env *C.JNIEnv, class C.jclass, view C.jlong, top, right, bottom, left C.jint) {

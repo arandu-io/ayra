@@ -134,6 +134,24 @@ type Config struct {
 	Width, Height int
 	// Facing is the lens to open first. The zero value is Back.
 	Facing Facing
+	// Preview shows the camera's own video under the window, edge to edge:
+	// drawn by the platform at the camera's frame rate, in the shape of the
+	// pictures OnFrame gets, turned upright and scaled to cover the window
+	// (the overflow is cut, nothing is stretched, no bars). It does not pass
+	// through Go and does not wait for OnFrame, so a busy reader never slows
+	// it. The window has to let it through: shell.Config.Transparent, and a
+	// screen that paints nothing where the video is to be seen. [Cover] maps a
+	// picture's coordinates to the window's. On Android it is a SurfaceView
+	// under the application's view; on iOS an AVCaptureVideoPreviewLayer
+	// under the application's layer.
+	Preview bool
+	// FrameRate asks for this many pictures a second, fixed when the lens
+	// can hold it: a short exposure keeps a moving plate sharp. Zero leaves
+	// the camera's choice.
+	FrameRate int
+	// Stabilization turns on the camera's video stabilization, where the lens
+	// has it. It steadies a picture held by hand.
+	Stabilization bool
 	// OnFrame is called on the camera's thread for each picture, with the
 	// picture lent for the length of the call. It has to be short: a handler
 	// busy with the last picture returns at once, and this one is dropped.
@@ -185,6 +203,9 @@ func Start(cfg Config) error {
 	}
 	if cfg.Facing != Back && cfg.Facing != Front {
 		return fmt.Errorf("camera: facing %d is neither Back nor Front", cfg.Facing)
+	}
+	if cfg.FrameRate < 0 || cfg.FrameRate > 240 {
+		return fmt.Errorf("camera: a frame rate of %d", cfg.FrameRate)
 	}
 	if !supported {
 		return ErrUnsupported
@@ -290,6 +311,23 @@ func errorOf(code string) error {
 		return ErrNoCamera
 	}
 	return errors.New("camera: " + code)
+}
+
+// Cover is how a picture of the given upright size lies on a view that a
+// preview covers: scaled by scale, the same on both axes, and moved by offset,
+// which is negative on the axis that overflows. A point (x, y) of the upright
+// picture is at (x*scale+offset.X, y*scale+offset.Y) in the view. It is the
+// mapping Config.Preview draws with, for a view the size of the window.
+func Cover(picture, view image.Point) (scale float64, offset image.Point) {
+	if picture.X <= 0 || picture.Y <= 0 || view.X <= 0 || view.Y <= 0 {
+		return 0, image.Point{}
+	}
+	scale = max(float64(view.X)/float64(picture.X), float64(view.Y)/float64(picture.Y))
+	offset = image.Pt(
+		int((float64(view.X)-float64(picture.X)*scale)/2),
+		int((float64(view.Y)-float64(picture.Y)*scale)/2),
+	)
+	return scale, offset
 }
 
 // UprightSize is the size of the picture once turned by Rotation.

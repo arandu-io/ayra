@@ -116,6 +116,7 @@ import (
 	"runtime/cgo"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -434,6 +435,17 @@ func (w *window) Invalidate() {
 func (w *window) Run(f func()) {
 	w.loop.Run(f)
 }
+
+// translucent is set by the camera's preview (camera.Config.Preview), which
+// places its layer under the application's view: each frame then starts from
+// transparent black, so the video shows wherever the frame paints nothing.
+var translucent atomic.Bool
+
+//export ayra_window_set_translucent
+func ayra_window_set_translucent(on C.int) { translucent.Store(on != 0) }
+
+// clearsTransparent reports whether a frame starts from transparent black.
+func (w *window) clearsTransparent() bool { return translucent.Load() }
 
 func (w *window) Frame(frame *op.Ops) {
 	w.loop.Frame(frame)

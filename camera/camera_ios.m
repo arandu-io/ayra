@@ -22,8 +22,9 @@ static void *const queueKey = (void *)&queueKey;
 @property(nonatomic, strong) AVCaptureSession *session;
 @property(nonatomic, strong) AVCaptureDevice *device;
 @property(nonatomic, strong) AVCaptureConnection *connection;
-@property(nonatomic) int width, height, facing;
-@property(nonatomic) BOOL wanted, torch, observing;
+@property(nonatomic) int width, height, facing, fps;
+@property(nonatomic) BOOL wanted, torch, observing, preview, stabilization;
+@property(nonatomic, strong) AVCaptureVideoPreviewLayer *previewLayer; // main thread only
 @property(nonatomic) AVCaptureVideoOrientation orientation;
 @end
 
@@ -106,6 +107,74 @@ static void *const queueKey = (void *)&queueKey;
 	if (self.connection.isVideoOrientationSupported) {
 		self.connection.videoOrientation = self.orientation;
 	}
+	AVCaptureVideoOrientation turned = self.orientation;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[self layoutPreview:turned];
+	});
+}
+
+// The window's root view, which holds the application's drawing view.
+static UIView *rootView(void) {
+	for (UIWindow *w in [UIApplication sharedApplication].windows) {
+		if (w.isKeyWindow && w.rootViewController.view != nil) {
+			return w.rootViewController.view;
+		}
+	}
+	return nil;
+}
+
+__attribute__((weak)) extern void ayra_window_set_translucent(int on);
+
+// attachPreview puts a preview layer of the session under the application's
+// view and makes that view see-through. Main thread.
+- (void)attachPreview:(AVCaptureSession *)session orientation:(AVCaptureVideoOrientation)o {
+	UIView *root = rootView();
+	if (root == nil) {
+		return;
+	}
+	if (self.previewLayer == nil) {
+		self.previewLayer = [AVCaptureVideoPreviewLayer layerWithSession:session];
+		self.previewLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
+		[root.layer insertSublayer:self.previewLayer atIndex:0];
+		for (UIView *v in root.subviews) {
+			v.opaque = NO;
+			v.layer.opaque = NO;
+			v.backgroundColor = [UIColor clearColor];
+		}
+		if (ayra_window_set_translucent != NULL) {
+			ayra_window_set_translucent(1);
+		}
+	}
+	self.previewLayer.session = session;
+	[self layoutPreview:o];
+}
+
+- (void)layoutPreview:(AVCaptureVideoOrientation)o {
+	UIView *root = rootView();
+	if (self.previewLayer == nil || root == nil) {
+		return;
+	}
+	self.previewLayer.frame = root.bounds;
+	AVCaptureConnection *c = self.previewLayer.connection;
+	if (c.isVideoOrientationSupported) {
+		c.videoOrientation = o;
+	}
+}
+
+- (void)detachPreview {
+	if (self.previewLayer == nil) {
+		return;
+	}
+	[self.previewLayer removeFromSuperlayer];
+	self.previewLayer = nil;
+	UIView *root = rootView();
+	for (UIView *v in root.subviews) {
+		v.opaque = YES;
+		v.layer.opaque = YES;
+	}
+	if (ayra_window_set_translucent != NULL) {
+		ayra_window_set_translucent(0);
+	}
 }
 
 - (void)begin {
@@ -184,7 +253,20 @@ static void *const queueKey = (void *)&queueKey;
 	}
 	[session addInput:input];
 	[session addOutput:output];
+	if (self.fps > 0 && [device lockForConfiguration:nil]) {
+		for (AVFrameRateRange *r in device.activeFormat.videoSupportedFrameRateRanges) {
+			if (r.maxFrameRate >= self.fps && r.minFrameRate <= self.fps) {
+				device.activeVideoMinFrameDuration = CMTimeMake(1, self.fps);
+				device.activeVideoMaxFrameDuration = CMTimeMake(1, self.fps);
+				break;
+			}
+		}
+		[device unlockForConfiguration];
+	}
 	AVCaptureConnection *connection = [output connectionWithMediaType:AVMediaTypeVideo];
+	if (self.stabilization && connection.isVideoStabilizationSupported) {
+		connection.preferredVideoStabilizationMode = AVCaptureVideoStabilizationModeStandard;
+	}
 	if (connection.isVideoMirroringSupported) {
 		connection.automaticallyAdjustsVideoMirroring = NO;
 		connection.videoMirrored = NO; // what the sensor sees; a preview mirrors it
@@ -197,6 +279,12 @@ static void *const queueKey = (void *)&queueKey;
 	self.session = session;
 	self.device = device;
 	self.connection = connection;
+	if (self.preview) {
+		AVCaptureVideoOrientation o = self.orientation;
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[self attachPreview:session orientation:o];
+		});
+	}
 	[session startRunning];
 	if (self.torch) {
 		[self light:YES];
@@ -254,13 +342,17 @@ static void *const queueKey = (void *)&queueKey;
 
 @end
 
-void ayra_camera_start(int width, int height, int facing) {
+void ayra_camera_start(int width, int height, int facing, int preview, int fps, int stabilization) {
 	AyraCamera *c = [AyraCamera shared];
 	dispatch_async(c.queue, ^{
-		BOOL reopen = c.session != nil && (c.width != width || c.height != height || c.facing != facing);
+		BOOL reopen = c.session != nil && (c.width != width || c.height != height || c.facing != facing
+			|| c.preview != (preview != 0) || c.fps != fps || c.stabilization != (stabilization != 0));
 		c.width = width;
 		c.height = height;
 		c.facing = facing;
+		c.preview = preview != 0;
+		c.fps = fps;
+		c.stabilization = stabilization != 0;
 		c.wanted = YES;
 		if (reopen) {
 			[c close];
@@ -274,7 +366,11 @@ void ayra_camera_stop(void) {
 	dispatch_async(c.queue, ^{
 		c.wanted = NO;
 		c.torch = NO;
+		c.preview = NO;
 		[c close];
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[c detachPreview];
+		});
 		[c report:AYRA_IDLE code:"" detail:nil];
 	});
 }

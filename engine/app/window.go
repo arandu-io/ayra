@@ -208,9 +208,10 @@ func (w *Window) validateAndProcess(size image.Point, sync bool, frame *op.Ops, 
 }
 
 func (w *Window) frame(frame *op.Ops, viewport image.Point) error {
-	if runtime.GOOS == "js" {
+	if t, ok := w.driver.(interface{ clearsTransparent() bool }); runtime.GOOS == "js" || ok && t.clearsTransparent() {
 		// Use transparent black when Gio is embedded, to allow mixing of Gio and
-		// foreign content below.
+		// foreign content below: the page in a browser, a camera's preview
+		// under a translucent Android view.
 		w.gpu.Clear(color.NRGBA{A: 0x00, R: 0x00, G: 0x00, B: 0x00})
 	} else {
 		w.gpu.Clear(color.NRGBA{A: 0xff, R: 0xff, G: 0xff, B: 0xff})

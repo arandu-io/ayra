@@ -2,7 +2,7 @@
 // the camera's work happens on its own queue, and what it has to say reaches Go
 // through ayraCameraFrame and ayraCameraStatus.
 
-void ayra_camera_start(int width, int height, int facing);
+void ayra_camera_start(int width, int height, int facing, int preview, int fps, int stabilization);
 void ayra_camera_stop(void);
 
 // ayra_camera_facing and ayra_camera_torch answer NULL when they did what was

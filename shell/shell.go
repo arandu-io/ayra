@@ -46,6 +46,14 @@ type Config struct {
 	// where the application already fills what it is given.
 	Fullscreen bool
 
+	// Transparent leaves the window unfilled: the background of the palette
+	// is not painted under the screen nor behind the system bars, so whatever
+	// the platform shows under the window -- the camera's own preview, which
+	// camera.Config.Preview places there -- shows through wherever the screen
+	// paints nothing. The screen paints its own grounds, under its cards and
+	// text. Elsewhere the window clears to white as before.
+	Transparent bool
+
 	// Scheme is the palette to open with. With Mode [theme.System] it is the one
 	// the window keeps until the system says which it is in, and the one it
 	// stays in on a platform that cannot say.
@@ -272,14 +280,19 @@ func loop(window host, cfg Config, shaper *text.Shaper, screen Screen) error {
 			if barsFor == nil || *barsFor != palette.Scheme {
 				scheme := palette.Scheme
 				barsFor = &scheme
-				window.Option(
-					app.StatusColor(palette.Colours.Background),
-					app.NavigationColor(palette.Colours.Background),
-				)
+				bars := palette.Colours.Background
+				if cfg.Transparent {
+					// Light icons over the picture, which is mostly dark at
+					// the edges.
+					bars = color.NRGBA{}
+				}
+				window.Option(app.StatusColor(bars), app.NavigationColor(bars))
 			}
 			gtx := app.NewContext(&ops, e)
 			gtx.MouseDragScrolls = cfg.MouseDragScrolls
-			paintBehindBars(gtx.Ops, e, palette.Colours.Background)
+			if !cfg.Transparent {
+				paintBehindBars(gtx.Ops, e, palette.Colours.Background)
+			}
 			overlay := &ayra.Overlay{
 				Window: image.Rect(
 					-e.Metric.Dp(e.Insets.Left), -e.Metric.Dp(e.Insets.Top),
@@ -311,7 +324,9 @@ func loop(window host, cfg Config, shaper *text.Shaper, screen Screen) error {
 			// on most of them, so the dark scheme would draw its light text on
 			// a light ground and be a screen nobody can read. Every screen
 			// would have to remember, and one of them would not.
-			c.Fill(palette.Colours.Background)
+			if !cfg.Transparent {
+				c.Fill(palette.Colours.Background)
+			}
 
 			screen(c)
 			overlay.Flush(gtx.Ops)
