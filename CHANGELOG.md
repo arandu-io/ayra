@@ -34,6 +34,11 @@
   `Overlay.Window` the whole window. Underneath, the Android view (`AyraView.setTranslucent`)
   becomes translucent and sits over sibling surfaces, its EGL surface always has an alpha channel,
   and a translucent window is cleared to transparent instead of white.
+- `widget`: `Input.Focus` (and `Masked.Focus`) gives a field the keyboard and raises the
+  on-screen one without a tap, so a screen can open ready to type -- a conversation, a search.
+  It may be asked before the field was ever drawn and takes effect when the field is laid out;
+  it covers `InputProps`, `TextareaProps` and every field built on them, and a disabled field
+  keeps the request until it is enabled.
 - `haptic`: touch feedback by meaning, not by motor. `haptic.Play(haptic.Tap)`, `haptic.Confirm`
   and `haptic.Reject` return at once from any goroutine; Android plays the window view's
   `performHapticFeedback` (`CONFIRM` and `REJECT` from API 30, no permission), iOS

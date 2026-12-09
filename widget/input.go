@@ -33,6 +33,11 @@ type Input struct {
 	// only where its text is, and a finger lands on the border and the padding
 	// as often as on the text.
 	field gesture.Click
+
+	// focus is a Focus asked for and not yet given: the keyboard goes to the
+	// editor the next time the field is laid out, once the editor is a
+	// target of this frame.
+	focus bool
 }
 
 // Text is what the field holds.
@@ -41,6 +46,13 @@ func (i *Input) Text() string { return i.editor.Text() }
 // Focused reports whether the field holds the keyboard, for a group that draws
 // the ring around its controls.
 func (i *Input) Focused(c ayra.Context) bool { return c.Focused(&i.editor) }
+
+// Focus gives the field the keyboard and raises the on-screen one, as a tap
+// on it would, so a screen can open ready to type -- a conversation, a
+// search. It takes effect the next time the field is laid out, which on a
+// screen being drawn is this frame; from outside a frame, ask for a redraw.
+// A disabled field keeps the request until it is enabled.
+func (i *Input) Focus() { i.focus = true }
 
 // SetText replaces what the field holds, and puts the caret at the start of it.
 func (i *Input) SetText(s string) { i.editor.SetText(s) }
@@ -263,7 +275,7 @@ func (p InputProps) Layout(c ayra.Context, state *Input) ayra.Dimensions {
 			ring = c.Theme.Colours.Destructive
 		}
 	}
-	return p.surface(c, state, box, ring, func(inner ayra.Context) ayra.Dimensions {
+	dims := p.surface(c, state, box, ring, func(inner ayra.Context) ayra.Dimensions {
 		return insetOf(box.Padding).Layout(inner.Context,
 			func(gtx layout.Context) layout.Dimensions {
 				return p.withIcons(inner.With(gtx), box, func(c ayra.Context) ayra.Dimensions {
@@ -271,6 +283,14 @@ func (p InputProps) Layout(c ayra.Context, state *Input) ayra.Dimensions {
 				})
 			})
 	})
+	// After the editor is drawn, so it is a target of this frame: a focus
+	// given to a tag the frame has not declared is dropped.
+	if state.focus && !p.Disabled {
+		state.focus = false
+		c.Execute(key.FocusCmd{Tag: &state.editor})
+		c.Execute(key.SoftKeyboardCmd{Show: true})
+	}
+	return dims
 }
 
 // withIcons lays the editor between the icons the widget put in the box, at the

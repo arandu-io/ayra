@@ -14,6 +14,9 @@ type Masked struct {
 	submitted bool
 }
 
+// Focus gives the field the keyboard, as [Input.Focus] does.
+func (m *Masked) Focus() { m.input.Focus() }
+
 // Focused reports whether the field holds the keyboard.
 func (m *Masked) Focused(c ayra.Context) bool { return m.input.Focused(c) }
 

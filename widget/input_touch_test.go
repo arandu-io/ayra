@@ -106,3 +106,50 @@ func TestATapOnTheFieldsPaddingFocusesIt(t *testing.T) {
 		}
 	}
 }
+
+// A screen that opens to be typed into -- a conversation, a search -- gives
+// its field the keyboard without a tap. Focus is asked before the field has
+// ever been drawn, which is when a screen opening asks for it, and the first
+// characters the keyboard sends must land in the field.
+func TestFocusGivesTheFieldTheKeyboardWithoutATap(t *testing.T) {
+	for _, multiline := range []bool{false, true} {
+		p := newPanel()
+		var state widget.Input
+		state.Focus()
+		screen := func(c ayra.Context) ayra.Dimensions {
+			if multiline {
+				return widget.TextareaProps{Placeholder: "Mensagem"}.Layout(c, &state)
+			}
+			return widget.InputProps{Placeholder: "Mensagem"}.Layout(c, &state)
+		}
+		p.draw(screen)
+		typeText(p, screen, "oi")
+
+		if got := state.Text(); got != "oi" {
+			t.Errorf("multiline %v: the field holds %q after Focus and typing, want %q", multiline, got, "oi")
+		}
+	}
+}
+
+// A disabled field cannot take the keyboard; the request waits for it to be
+// enabled instead of being lost.
+func TestFocusWaitsForADisabledFieldToBeEnabled(t *testing.T) {
+	p := newPanel()
+	var state widget.Input
+	disabled := true
+	screen := func(c ayra.Context) ayra.Dimensions {
+		return widget.InputProps{Disabled: disabled}.Layout(c, &state)
+	}
+	state.Focus()
+	p.draw(screen)
+	typeText(p, screen, "x")
+	if got := state.Text(); got != "" {
+		t.Fatalf("a disabled field took %q", got)
+	}
+	disabled = false
+	p.draw(screen)
+	typeText(p, screen, "y")
+	if got := state.Text(); got != "y" {
+		t.Errorf("after enabling, the field holds %q, want %q", got, "y")
+	}
+}
