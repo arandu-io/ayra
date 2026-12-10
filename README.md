@@ -644,6 +644,49 @@ func main() {
 - **Other targets** answer `media.ErrUnsupported` and
   `recorder.ErrUnsupported`.
 
+## Where the device is
+
+`location` reads the device's position while the application is in use, at
+the platform's highest accuracy, and nothing in the background.
+
+```go
+package main
+
+import (
+	"errors"
+	"log"
+	"time"
+
+	"github.com/arandu-io/ayra/location"
+)
+
+func main() {
+	switch err := location.Start(); {
+	case errors.Is(err, location.ErrAsking):
+		return // the system asks; Start again once the person answered
+	case errors.Is(err, location.ErrPermissionDenied):
+		return // only the application's settings give it back
+	case errors.Is(err, location.ErrDisabled):
+		// switched off on the device: the updates begin when it is on
+	}
+	// The place of something that happened now: a position measured no more
+	// than two minutes from it.
+	if fix, ok := location.Recent(time.Now(), 2*time.Minute); ok {
+		log.Printf("%.6f, %.6f within %.0f m", fix.Latitude, fix.Longitude, fix.Accuracy)
+	}
+	location.Stop() // when the application goes to the background
+}
+```
+
+- **Android** uses `LocationManager` (the GPS and the network providers, no
+  Google Play services) and the package's manifest fragment declares
+  `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION`, asked together at the
+  first `Start`; a person who chooses the approximate position on Android 12
+  still gets one, from the network. No background permission is declared.
+- **iOS** uses `CLLocationManager` with `kCLLocationAccuracyBest` and the "when
+  in use" authorization; the application's `Info.plist` needs
+  `NSLocationWhenInUseUsageDescription` (built, not yet run on a device).
+
 ## Install
 
 ```sh

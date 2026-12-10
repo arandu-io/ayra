@@ -80,6 +80,15 @@
   (five minutes) as `Finished`. Android: `MediaRecorder`, and the import adds `RECORD_AUDIO`; iOS:
   `AVAudioRecorder` (built, not yet run on a device), with `NSMicrophoneUsageDescription` in the
   application's `Info.plist`. Elsewhere `ErrUnsupported`.
+- `location`: where the device is, while the application is in use. `location.Start` asks for
+  the permission the first time (`ErrAsking`, then `ErrPermissionDenied` if refused;
+  `ErrDisabled` when switched off on the device) and runs the updates at the highest accuracy,
+  beginning with the last position the system knew; `location.Last` and `location.Recent` answer
+  the newest `Fix` (latitude, longitude, accuracy in meters, when it was measured);
+  `location.Stop` ends the updates. Android: `LocationManager` with no Google Play services, and
+  `ACCESS_FINE_LOCATION` with `ACCESS_COARSE_LOCATION` from the package's manifest fragment; iOS:
+  `CLLocationManager` (built, not yet run on a device), with `NSLocationWhenInUseUsageDescription`
+  in the application's `Info.plist`. No background location. Elsewhere `ErrUnsupported`.
 - `thermal`: `thermal.Current` reads how hot the device runs (`Nominal` to `Critical`, or
   `Unknown`): Android's `PowerManager.getCurrentThermalStatus` from Android 10, iOS's
   `NSProcessInfo.thermalState` (built, not yet run on a device).
