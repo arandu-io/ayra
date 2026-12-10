@@ -79,7 +79,9 @@
   and `recorder.Cancel` throws it away. A recording stops by itself at `Options.MaxDuration`
   (five minutes) as `Finished`. Android: `MediaRecorder`, and the import adds `RECORD_AUDIO`; iOS:
   `AVAudioRecorder` (built, not yet run on a device), with `NSMicrophoneUsageDescription` in the
-  application's `Info.plist`. Elsewhere `ErrUnsupported`.
+  application's `Info.plist`. Elsewhere `ErrUnsupported`. Its manifest fragment marks the
+  microphone as a feature not required, so `RECORD_AUDIO` does not hide the application in Google
+  Play from devices with none.
 - `location`: where the device is, while the application is in use. `location.Start` asks for
   the permission the first time (`ErrAsking`, then `ErrPermissionDenied` if refused;
   `ErrDisabled` when switched off on the device) and runs the updates at the highest accuracy,
