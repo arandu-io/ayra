@@ -2,10 +2,6 @@
 
 ## [v0.11.1](https://github.com/arandu-io/ayra/compare/v0.11.0...v0.11.1) - 2026-12-23
 
-**Full Changelog**: https://github.com/arandu-io/ayra/compare/v0.11.0...v0.11.1
-
-## Unreleased
-
 ### Fixed
 
 - An Android application importing `media` did not build: the JNI helper `Env.GoBytes`, which
