@@ -409,6 +409,21 @@ func (e Env) ByteArrays(parts [][]byte) (uintptr, error) {
 	return uintptr(outer), e.check()
 }
 
+// GoBytes copies a Java byte[] into a new slice. A null array is nil; an
+// empty one is an empty, non-nil slice, so the two stay apart.
+func (e Env) GoBytes(array uintptr) []byte {
+	if array == 0 {
+		return nil
+	}
+	arr := C.jbyteArray(array)
+	n := int(C.ayra_getArrayLength(e.p, C.jarray(arr)))
+	out := make([]byte, n)
+	if n > 0 {
+		C.ayra_getByteArrayRegion(e.p, arr, 0, C.jsize(n), unsafe.Pointer(&out[0]))
+	}
+	return out
+}
+
 // Buffer is the memory behind a direct ByteBuffer: a slice that aliases it. It
 // is valid only while the buffer is, which is the caller's to know.
 func (e Env) Buffer(buffer uintptr) []byte {

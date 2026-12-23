@@ -1,5 +1,12 @@
 # Release Notes
 
+## Unreleased
+
+### Fixed
+
+- An Android application importing `media` did not build: the JNI helper `Env.GoBytes`, which
+  reads the bytes a picker hands back, was missing from v0.11.0.
+
 ## [v0.11.0](https://github.com/arandu-io/ayra/compare/v0.10.3...v0.11.0) - 2026-12-23
 
 ### Added
