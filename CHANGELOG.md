@@ -1,5 +1,9 @@
 # Release Notes
 
+## [v0.11.0](https://github.com/arandu-io/ayra/compare/v0.10.3...v0.11.0) - 2026-12-23
+
+**Full Changelog**: https://github.com/arandu-io/ayra/compare/v0.10.3...v0.11.0
+
 ## Unreleased
 
 ### Added
